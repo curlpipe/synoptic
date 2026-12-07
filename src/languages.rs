@@ -8,108 +8,125 @@ use std::sync::OnceLock;
 /// For extensionless files, pass the name, such as "dockerfile" or "makefile".
 /// Unknown extensions return an empty highlighter with the requested tab width.
 pub fn from_extension(ext: &str, tab_width: usize) -> Option<Highlighter> {
-    // Each match arm owns a separate cache, shared by its extension aliases.
-    macro_rules! cached {
-        ($rules:ident) => {{
-            static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-            HIGHLIGHTER.get_or_init($rules)
-        }};
-    }
-
-    let rules = match ext.to_lowercase().as_str() {
-        "rs" => rust_syntax_highlighter(),
-        "asm" | "s" => asm_syntax_highlighter(),
-        "py" | "pyw" | "pyi" => python_syntax_highlighter(),
-        "rb" | "ruby" | "rake" | "gemspec" => ruby_syntax_highlighter(),
-        "cgi" | "pm" | "perl" | "pod" => cgi_syntax_highlighter(),
-        "lua" => lua_syntax_highlighter(),
-        "r" | "rproj" => r_syntax_highlighter(),
-        "go" => go_syntax_highlighter(),
-        "js" | "mjs" | "cjs" | "jsx" => js_syntax_highlighter(),
-        "ts" | "tsx" | "mts" | "cts" => ts_syntax_highlighter(),
-        "dart" => dart_syntax_highlighter(),
-        "c" | "h" => c_syntax_highlighter(),
-        "cpp" | "hpp" | "c++" | "cxx" | "cc" | "hh" | "hxx" | "ixx" => cpp_syntax_highlighter(),
-        "cs" | "csproj" => cs_syntax_highlighter(),
-        "swift" => swift_syntax_highlighter(),
-        "json" => json_syntax_highlighter(),
-        "kt" | "kts" => kotlin_syntax_highlighter(),
-        "class" | "java" => java_syntax_highlighter(),
-        "vb" => vb_syntax_highlighter(),
-        "m" => m_syntax_highlighter(),
-        "php" => php_syntax_highlighter(),
-        "scala" | "sc" => scala_syntax_highlighter(),
-        "pl" | "prolog" => prolog_syntax_highlighter(),
-        "hs" => haskell_syntax_highlighter(),
-        "css" => css_syntax_highlighter(),
-        "html" | "htm" | "xhtml" => html_syntax_highlighter(),
-        "md" | "markdown" | "mdown" => markdown_syntax_highlighter(),
-        "toml" => toml_syntax_highlighter(),
-        "yaml" | "yml" => yaml_syntax_highlighter(),
-        "csv" => csv_syntax_highlighter(),
-        "sh" | "bash" | "bash_profile" | "bashrc" => shell_syntax_highlighter(),
-        "sql" | "sqlproj" => sql_syntax_highlighter(),
-        "xml" => xml_syntax_highlighter(),
-        "nu" => nushell_syntax_highlighter(),
-        "tex" => tex_syntax_highlighter(),
-        "diff" | "patch" => diff_syntax_highlighter(),
-        "ps1" | "psm1" | "psd1" => cached!(powershell),
-        "fs" | "fsi" | "fsx" => cached!(fsharp),
-        "ml" | "mli" => cached!(ocaml),
-        "ex" | "exs" => cached!(elixir),
-        "clj" | "cljs" | "cljc" | "edn" => cached!(clojure),
-        "jl" => cached!(julia),
-        "zig" | "zon" => cached!(zig),
-        "groovy" | "gradle" | "gvy" => cached!(groovy),
-        "mm" | "objc" => cached!(objective_c),
-        "sol" => cached!(solidity),
-        "graphql" | "gql" => cached!(graphql),
-        "tf" | "tfvars" | "hcl" => cached!(hcl),
-        "dockerfile" | "containerfile" => cached!(dockerfile),
-        "makefile" | "gnumakefile" | "mk" => cached!(makefile),
-        "f" | "for" | "ftn" | "f77" | "f90" | "f95" | "f03" | "f08" | "f18" => cached!(fortran),
-        "erl" | "hrl" | "escript" => cached!(erlang),
-        "nim" | "nims" | "nimble" => cached!(nim),
-        "cr" | "crystal" => cached!(crystal),
-        "d" | "di" => cached!(d),
-        "v" | "vh" | "sv" | "svh" => cached!(verilog),
-        "vlang" | "vsh" => cached!(vlang),
-        "tcl" | "tk" => cached!(tcl),
-        "lisp" | "lsp" | "cl" | "asd" => cached!(common_lisp),
-        "scm" | "ss" | "sld" | "rkt" | "rktd" => cached!(scheme),
-        "cmake" | "cmakelists.txt" => cached!(cmake),
-        "fish" => cached!(fish),
-        "zsh" | "zshrc" | "zshenv" | "zprofile" | "zlogin" | "zlogout" => cached!(zsh),
-        "scss" => cached!(scss),
-        "sass" => cached!(sass),
-        "less" => cached!(less),
-        "nix" => cached!(nix),
-        "proto" => cached!(protobuf),
-        "elm" => cached!(elm),
-        "adb" | "ads" | "ada" => cached!(ada),
-        "gd" => cached!(gdscript),
-        "hx" => cached!(haxe),
-        "pas" | "pp" | "dpr" | "lpr" => cached!(pascal),
-        "cob" | "cbl" | "cpy" => cached!(cobol),
-        "raku" | "rakumod" | "rakutest" | "rakudoc" | "p6" | "pm6" => cached!(raku),
-        "jq" => cached!(jq),
-        "jsonc" => cached!(jsonc),
-        "json5" => cached!(json5),
-        "ini" | "cfg" => cached!(ini),
-        "env" | ".env" | "dotenv" => cached!(dotenv),
-        "nginx" | "nginx.conf" => cached!(nginx),
-        "rego" => cached!(rego),
-        "cue" => cached!(cue),
-        "wgsl" => cached!(wgsl),
-        "glsl" | "vert" | "frag" | "geom" | "tesc" | "tese" | "comp" => cached!(glsl),
-        "hlsl" | "hlsli" | "fx" | "fxh" => cached!(hlsl),
-        "wat" | "wast" => cached!(wat),
-        "meson" | "meson.build" | "meson.options" | "meson_options.txt" => cached!(meson),
-        _ => return Some(Highlighter::new(tab_width)),
-    };
-    let mut highlighter = rules.clone();
+    let mut highlighter = built_in(&ext.to_lowercase())
+        .cloned()
+        .unwrap_or_else(|| Highlighter::new(tab_width));
     highlighter.tab_width = tab_width;
     Some(highlighter)
+}
+
+// Each language has one lazy cache shared by all its aliases and derived rule sets.
+macro_rules! built_in_languages {
+    ($($language:ident => $($extension:literal)|+),+ $(,)?) => {
+        mod cached {
+            use super::{Highlighter, OnceLock};
+
+            $(
+                pub(super) fn $language() -> &'static Highlighter {
+                    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
+                    HIGHLIGHTER.get_or_init(super::$language)
+                }
+            )+
+        }
+
+        fn built_in(extension: &str) -> Option<&'static Highlighter> {
+            match extension {
+                $($($extension)|+ => Some(cached::$language()),)+
+                _ => None,
+            }
+        }
+    };
+}
+
+built_in_languages! {
+    ada => "adb" | "ads" | "ada",
+    assembly => "asm" | "s",
+    bash => "sh" | "bash" | "bash_profile" | "bashrc",
+    c => "c" | "h",
+    clojure => "clj" | "cljs" | "cljc" | "edn",
+    cmake => "cmake" | "cmakelists.txt",
+    cobol => "cob" | "cbl" | "cpy",
+    common_lisp => "lisp" | "lsp" | "cl" | "asd",
+    cpp => "cpp" | "hpp" | "c++" | "cxx" | "cc" | "hh" | "hxx" | "ixx",
+    crystal => "cr" | "crystal",
+    csharp => "cs" | "csproj",
+    css => "css",
+    csv => "csv",
+    cue => "cue",
+    d => "d" | "di",
+    dart => "dart",
+    diff => "diff" | "patch",
+    dockerfile => "dockerfile" | "containerfile",
+    dotenv => "env" | ".env" | "dotenv",
+    elixir => "ex" | "exs",
+    elm => "elm",
+    erlang => "erl" | "hrl" | "escript",
+    fish => "fish",
+    fortran => "f" | "for" | "ftn" | "f77" | "f90" | "f95" | "f03" | "f08" | "f18",
+    fsharp => "fs" | "fsi" | "fsx",
+    gdscript => "gd",
+    glsl => "glsl" | "vert" | "frag" | "geom" | "tesc" | "tese" | "comp",
+    go => "go",
+    graphql => "graphql" | "gql",
+    groovy => "groovy" | "gradle" | "gvy",
+    haskell => "hs",
+    haxe => "hx",
+    hcl => "tf" | "tfvars" | "hcl",
+    hlsl => "hlsl" | "hlsli" | "fx" | "fxh",
+    html => "html" | "htm" | "xhtml",
+    ini => "ini" | "cfg",
+    java => "class" | "java",
+    javascript => "js" | "mjs" | "cjs" | "jsx",
+    jq => "jq",
+    json => "json",
+    json5 => "json5",
+    jsonc => "jsonc",
+    julia => "jl",
+    kotlin => "kt" | "kts",
+    latex => "tex",
+    less => "less",
+    lua => "lua",
+    makefile => "makefile" | "gnumakefile" | "mk",
+    markdown => "md" | "markdown" | "mdown",
+    matlab => "m",
+    meson => "meson" | "meson.build" | "meson.options" | "meson_options.txt",
+    nginx => "nginx" | "nginx.conf",
+    nim => "nim" | "nims" | "nimble",
+    nix => "nix",
+    nushell => "nu",
+    objective_c => "mm" | "objc",
+    ocaml => "ml" | "mli",
+    pascal => "pas" | "pp" | "dpr" | "lpr",
+    perl => "cgi" | "pm" | "perl" | "pod",
+    php => "php",
+    powershell => "ps1" | "psm1" | "psd1",
+    prolog => "pl" | "prolog",
+    protobuf => "proto",
+    python => "py" | "pyw" | "pyi",
+    r => "r" | "rproj",
+    raku => "raku" | "rakumod" | "rakutest" | "rakudoc" | "p6" | "pm6",
+    rego => "rego",
+    ruby => "rb" | "ruby" | "rake" | "gemspec",
+    rust => "rs",
+    sass => "sass",
+    scala => "scala" | "sc",
+    scheme => "scm" | "ss" | "sld" | "rkt" | "rktd",
+    scss => "scss",
+    solidity => "sol",
+    sql => "sql" | "sqlproj",
+    swift => "swift",
+    tcl => "tcl" | "tk",
+    toml => "toml",
+    typescript => "ts" | "tsx" | "mts" | "cts",
+    verilog => "v" | "vh" | "sv" | "svh",
+    visual_basic => "vb",
+    vlang => "vlang" | "vsh",
+    wat => "wat" | "wast",
+    wgsl => "wgsl",
+    xml => "xml",
+    yaml => "yaml" | "yml",
+    zig => "zig" | "zon",
+    zsh => "zsh" | "zshrc" | "zshenv" | "zprofile" | "zlogin" | "zlogout",
 }
 
 // Registers keyword alternatives that can match inside longer text.
@@ -132,312 +149,287 @@ fn bulk_add(h: &mut Highlighter, name: &str, kw: &[&str]) {
     h.keyword(name, &format!(r"(?:{})", kw.join("|")));
 }
 
-// Built-in rule sets compile on first use and share compiled regexes across clones.
-fn rust_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.keyword("digit", r"\b(?:0x[\da-fA-F_]+|0o[0-7_]+|0b[01_]+|[0-9][0-9_]*(?:\.[0-9][0-9_]*)?(?:[eE][+-]?[0-9_]+)?)(?:[iu](?:8|16|32|64|128|size)|f(?:32|64))?\b");
-        result.keyword("keyword", r"\b(?:gen|raw|safe)\b");
-        result.bounded("comment", r"/\*", r"\*/", false);
-        result.keyword("comment", "(//.*)$");
-        for hashes in ["####", "###", "##", "#", ""] {
-            result.bounded(
-                "string",
-                &format!("\\b(?:br|cr|r){hashes}\""),
-                &format!("\"{hashes}"),
-                false,
-            );
-        }
-        result.bounded("string", "#\"", "\"#", true);
-        result.bounded("string", "\"", "\"", true);
-        result.bounded("attribute", r"\#\[", r"\]", false);
-        result.bounded("attribute", r"\#!\[", r"\]", false);
-        result.keyword("namespace", "([a-z_][A-Za-z0-9_]*)::");
-        add_keywords(&mut result, &[
-            "as", "break", "const", "continue", "char", "crate", "else", "enum", "extern",
-            "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut",
-            "pub", "ref", "return", "self", "static", "struct", "super", "trait", "type",
-            "unsafe", "use", "where", "while", "async", "await", "dyn", "abstract", "become",
-            "box", "do", "final", "macro", "override", "priv", "typeof", "unsized", "virtual",
-            "yield", "try", "'static", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16",
-            "i32", "i64", "i128", "isize", "f32", "f64", "String", "Vec", "str", "Some",
-            "bool", "None", "Box", "Result", "Option", "Ok", "Err", "Self", "std",
-        ]);
-        bulk_add(&mut result, "operator", &[
-            "&&", r"\|\|", "=", "\\+", "\\-", "\\*", "[^/](/)[^/]", "\\+=",
-            "\\-=", "\\*=", "\\\\=", "==", "!=", "\\?", ">=", "<=", "<", ">", "!",
-        ]);
-        bulk_add(&mut result, "character", &[r"'[^\\]'", "'\\\\.'"]);
-        result.keyword("reference", r"'[A-Za-z_]\w*\b");
-        bulk_add(&mut result, "digit", &["\\b(\\d+\\.\\d+|\\d+)", "\\b(\\d+\\.\\d+(?:f32|f64))"]);
-        bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
-        bulk_add(&mut result, "function", &[
-            "fn\\s+([a-z_][A-Za-z0-9_]*)\\s*\\(",
-            "fn\\s+([a-z_][A-Za-z0-9_]*)\\s*<.*>\\s*\\(",
-            "\\.([a-z_][A-Za-z0-9_]*)\\s*\\(",
-            "([a-z_][A-Za-z0-9_]*)\\s*\\(",
-        ]);
-        bulk_add(&mut result, "struct", &[
-            "(?:trait|enum|struct|impl)\\s+([A-Z][A-Za-z0-9_]*)\\s*",
-            "impl(?:<.*?>|)\\s+([A-Z][A-Za-z0-9_]*)",
-            "([A-Z][A-Za-z0-9_]*)::",
-            "([A-Z][A-Za-z0-9_]*)\\s*\\(",
-            "impl.*for\\s+([A-Z][A-Za-z0-9_]*)",
-            "::\\s*([a-z_][A-Za-z0-9_]*)\\s*\\(",
-        ]);
-        bulk_add(&mut result, "macro", &["\\b([a-z_][a-zA-Z0-9_]*!)", "(\\$[a-z_][A-Za-z0-9_]*)"]);
-        bulk_add(&mut result, "reference", &[
-            "&", "&str", "&mut", "&self", "&i8", "&i16", "&i32", "&i64", "&i128", "&isize",
-            "&u8", "&u16", "&u32", "&u64", "&u128", "&usize", "&f32", "&f64",
-        ]);
-        result
-    })
-}
-
-fn asm_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.keyword("digit", r"(?i)\b(?:0x[0-9a-f]+|0b[01]+|[0-9][0-9a-f]*h)\b");
-        result.keyword("keyword", r"(?i)\b(?:r(?:1[0-5]|[8-9])[bwd]?|[er](?:ax|bx|cx|dx|si|di|bp|sp)|[xyz]mm\d+|[wx](?:[12]?\d|30)|sp|lr|rip)\b");
-        result.keyword("attribute", r"^\s*([.%][A-Za-z_]\w*)");
-        result.keyword("operator", r"[,+*\[\]-]");
-        result.keyword("keyword", r"(?i)\b(?:lea|push|pop|test|je|jne|jz|jnz|nop|syscall|movq|movzx|shr|shl|ldr|str|adrp|stp|ldp|bl|cbz|cbnz|svc)\b");
-        result.keyword("function", r"^\s*([A-Za-z_.$][\w.$]*):");
-        result.keyword("comment", "(;.*)$");
-        result.keyword("digit", "\\b((?:0x)?\\d+\\.\\d+|\\d+)");
-        result.bounded("string", "\"", "\"", true);
-        add_keywords_case_indep(
-            &mut result,
-            &[
-                "mov", "add", "sub", "jmp", "call", "ret", "bss", "data", "text", "section",
-                "globl", "extern", "db", "eax", "ebx", "ecx", "edx", "esp", "ebp", "int", "xor",
-                "imul", "inc", "jle", "cmp", "global", "section", "resb",
-            ],
+fn rust() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.keyword("digit", r"\b(?:0x[\da-fA-F_]+|0o[0-7_]+|0b[01_]+|[0-9][0-9_]*(?:\.[0-9][0-9_]*)?(?:[eE][+-]?[0-9_]+)?)(?:[iu](?:8|16|32|64|128|size)|f(?:32|64))?\b");
+    result.keyword("keyword", r"\b(?:gen|raw|safe)\b");
+    result.bounded("comment", r"/\*", r"\*/", false);
+    result.keyword("comment", "(//.*)$");
+    for hashes in ["####", "###", "##", "#", ""] {
+        result.bounded(
+            "string",
+            &format!("\\b(?:br|cr|r){hashes}\""),
+            &format!("\"{hashes}"),
+            false,
         );
-        result
-    })
+    }
+    result.bounded("string", "#\"", "\"#", true);
+    result.bounded("string", "\"", "\"", true);
+    result.bounded("attribute", r"\#\[", r"\]", false);
+    result.bounded("attribute", r"\#!\[", r"\]", false);
+    result.keyword("namespace", "([a-z_][A-Za-z0-9_]*)::");
+    add_keywords(&mut result, &[
+        "as", "break", "const", "continue", "char", "crate", "else", "enum", "extern",
+        "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut",
+        "pub", "ref", "return", "self", "static", "struct", "super", "trait", "type",
+        "unsafe", "use", "where", "while", "async", "await", "dyn", "abstract", "become",
+        "box", "do", "final", "macro", "override", "priv", "typeof", "unsized", "virtual",
+        "yield", "try", "'static", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16",
+        "i32", "i64", "i128", "isize", "f32", "f64", "String", "Vec", "str", "Some",
+        "bool", "None", "Box", "Result", "Option", "Ok", "Err", "Self", "std",
+    ]);
+    bulk_add(&mut result, "operator", &[
+        "&&", r"\|\|", "=", "\\+", "\\-", "\\*", "[^/](/)[^/]", "\\+=",
+        "\\-=", "\\*=", "\\\\=", "==", "!=", "\\?", ">=", "<=", "<", ">", "!",
+    ]);
+    bulk_add(&mut result, "character", &[r"'[^\\]'", "'\\\\.'"]);
+    result.keyword("reference", r"'[A-Za-z_]\w*\b");
+    bulk_add(&mut result, "digit", &["\\b(\\d+\\.\\d+|\\d+)", "\\b(\\d+\\.\\d+(?:f32|f64))"]);
+    bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
+    bulk_add(&mut result, "function", &[
+        "fn\\s+([a-z_][A-Za-z0-9_]*)\\s*\\(",
+        "fn\\s+([a-z_][A-Za-z0-9_]*)\\s*<.*>\\s*\\(",
+        "\\.([a-z_][A-Za-z0-9_]*)\\s*\\(",
+        "([a-z_][A-Za-z0-9_]*)\\s*\\(",
+    ]);
+    bulk_add(&mut result, "struct", &[
+        "(?:trait|enum|struct|impl)\\s+([A-Z][A-Za-z0-9_]*)\\s*",
+        "impl(?:<.*?>|)\\s+([A-Z][A-Za-z0-9_]*)",
+        "([A-Z][A-Za-z0-9_]*)::",
+        "([A-Z][A-Za-z0-9_]*)\\s*\\(",
+        "impl.*for\\s+([A-Z][A-Za-z0-9_]*)",
+        "::\\s*([a-z_][A-Za-z0-9_]*)\\s*\\(",
+    ]);
+    bulk_add(&mut result, "macro", &["\\b([a-z_][a-zA-Z0-9_]*!)", "(\\$[a-z_][A-Za-z0-9_]*)"]);
+    bulk_add(&mut result, "reference", &[
+        "&", "&str", "&mut", "&self", "&i8", "&i16", "&i32", "&i64", "&i128", "&isize",
+        "&u8", "&u16", "&u32", "&u64", "&u128", "&usize", "&f32", "&f64",
+    ]);
+    result
 }
 
-fn python_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.keyword("digit", r"(?i)\b(?:0x(?:_?[\da-f])+|0b(?:_?[01])+|0o(?:_?[0-7])+|\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?(?:e[+-]?\d(?:_?\d)*)?j?)\b");
-        add_keywords(&mut result, &["async", "await", "nonlocal", "bytes", "float", "complex", "frozenset"]);
-        result.keyword("operator", r":=|\*\*=?|//=|->|<<=?|>>=?|@=|//");
-        result.keyword("comment", "(#.*)$");
-        for quote in ["\"\"\"", "'''", "\"", "'"] {
-            let formatted = format!(r"(?i)\b(?:fr?|rf){quote}");
-            let prefixed = format!(r"(?i)\b(?:br?|rb|r|u){quote}");
-            result.bounded_interp("string", &formatted, quote, r"\{", r"\}", true);
-            result.bounded("string", &prefixed, quote, true);
-            result.bounded("string", quote, quote, true);
-        }
-        add_keywords(&mut result, &[
-            "and", "as", "assert", "break", "class", "continue", "def", "del", "elif", "else", "except",
-            "exec", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "not",
-            "or", "pass", "print", "raise", "return", "try", "while", "with", "yield", "str", "bool",
-            "int", "tuple", "list", "dict", "tuple", "len", "None", "input", "type", "set", "range",
-            "enumerate", "open", "iter", "min", "max", "dir", "self", "isinstance", "help", "next",
-            "super", "match", "case",
-        ]);
-        result.keyword("attribute", r"^\s*(@[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)");
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        result.keyword("struct", "class\\s+([A-Za-z0-9_]+)");
-        bulk_add(&mut result, "operator", &[
-            r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"(\s//\s)", r"(%)", r"(\+=)",
-            r"(\-=)", r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)",
-        ]);
-        bulk_add(&mut result, "boolean", &["\\b(True)\\b", "\\b(False)\\b"]);
-        bulk_add(&mut result, "function", &[
-            "def\\s+([a-z_][A-Za-z0-9_]*)",
-            "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
-            "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
-        ]);
-        result
-    })
+fn assembly() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.keyword("digit", r"(?i)\b(?:0x[0-9a-f]+|0b[01]+|[0-9][0-9a-f]*h)\b");
+    result.keyword("keyword", r"(?i)\b(?:r(?:1[0-5]|[8-9])[bwd]?|[er](?:ax|bx|cx|dx|si|di|bp|sp)|[xyz]mm\d+|[wx](?:[12]?\d|30)|sp|lr|rip)\b");
+    result.keyword("attribute", r"^\s*([.%][A-Za-z_]\w*)");
+    result.keyword("operator", r"[,+*\[\]-]");
+    result.keyword("keyword", r"(?i)\b(?:lea|push|pop|test|je|jne|jz|jnz|nop|syscall|movq|movzx|shr|shl|ldr|str|adrp|stp|ldp|bl|cbz|cbnz|svc)\b");
+    result.keyword("function", r"^\s*([A-Za-z_.$][\w.$]*):");
+    result.keyword("comment", "(;.*)$");
+    result.keyword("digit", "\\b((?:0x)?\\d+\\.\\d+|\\d+)");
+    result.bounded("string", "\"", "\"", true);
+    add_keywords_case_indep(
+        &mut result,
+        &[
+            "mov", "add", "sub", "jmp", "call", "ret", "bss", "data", "text", "section",
+            "globl", "extern", "db", "eax", "ebx", "ecx", "edx", "esp", "ebp", "int", "xor",
+            "imul", "inc", "jle", "cmp", "global", "section", "resb",
+        ],
+    );
+    result
 }
 
-fn ruby_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.keyword("digit", r"\b(?:0x[\da-fA-F_]+|0b[01_]+|0o[0-7_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)(?:r)?i?\b");
-        result.keyword("reference", r"(?:@@?|\$)[A-Za-z_]\w*");
-        result.keyword("namespace", r"\b([A-Z]\w*)::");
-        result.keyword("operator", r"&\.|\.\.\.?|<=>|===|=~|!~|=>|\*\*=?");
-        result.keyword("comment", "(#.*)$");
-        result.bounded("comment", "=begin", "=end", false);
-        result.bounded_interp("string", "\"", "\"", "#\\{", "\\}", true);
-        result.bounded("string", "\'", "\'", true);
-        result.keyword("string", r"(\:[a-zA-Z_]+)");
-        add_keywords(&mut result, &[
-            "__ENCODING__", "__LINE__", "__FILE__", "BEGIN", "END", "alias", "and", "begin", "break",
-            "case", "class", "def", "defined?", "do", "else", "elsif", "end", "ensure", "for", "if",
-            "in", "module", "next", "nil", "not", "or", "redo", "rescue", "retry", "return", "self",
-            "super", "then", "undef", "unless", "until", "when", "while", "yield", "extend", "include",
-            "attr_reader", "attr_writer", "attr_accessor",
-        ]);
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        result.keyword("struct", "class\\s+([A-Za-z0-9_]+)");
-        bulk_add(&mut result, "operator", &[
-            "!!", "=", "\\+", "\\-", "\\*", "[^/](/)[^/]", "\\+=", "\\-=", "\\*=", "\\\\=",
-            "==", "!=", "\\?", ">=", "<=", "<", ">", "&&", "\\|\\|", "!", "&", "\\|", "\\^",
-            "%",
-        ]);
-        bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
-        bulk_add(&mut result, "function", &[
-            "def\\s+([a-z_][A-Za-z0-9_]*)",
-            "^\\s*([a-z_][A-Za-z0-9_]*)\\s+[^=]",
-            "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
-            "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
-        ]);
-        result
-    })
+fn python() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.keyword("digit", r"(?i)\b(?:0x(?:_?[\da-f])+|0b(?:_?[01])+|0o(?:_?[0-7])+|\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?(?:e[+-]?\d(?:_?\d)*)?j?)\b");
+    add_keywords(&mut result, &["async", "await", "nonlocal", "bytes", "float", "complex", "frozenset"]);
+    result.keyword("operator", r":=|\*\*=?|//=|->|<<=?|>>=?|@=|//");
+    result.keyword("comment", "(#.*)$");
+    for quote in ["\"\"\"", "'''", "\"", "'"] {
+        let formatted = format!(r"(?i)\b(?:fr?|rf){quote}");
+        let prefixed = format!(r"(?i)\b(?:br?|rb|r|u){quote}");
+        result.bounded_interp("string", &formatted, quote, r"\{", r"\}", true);
+        result.bounded("string", &prefixed, quote, true);
+        result.bounded("string", quote, quote, true);
+    }
+    add_keywords(&mut result, &[
+        "and", "as", "assert", "break", "class", "continue", "def", "del", "elif", "else", "except",
+        "exec", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "not",
+        "or", "pass", "print", "raise", "return", "try", "while", "with", "yield", "str", "bool",
+        "int", "tuple", "list", "dict", "tuple", "len", "None", "input", "type", "set", "range",
+        "enumerate", "open", "iter", "min", "max", "dir", "self", "isinstance", "help", "next",
+        "super", "match", "case",
+    ]);
+    result.keyword("attribute", r"^\s*(@[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)");
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    result.keyword("struct", "class\\s+([A-Za-z0-9_]+)");
+    bulk_add(&mut result, "operator", &[
+        r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"(\s//\s)", r"(%)", r"(\+=)",
+        r"(\-=)", r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)",
+    ]);
+    bulk_add(&mut result, "boolean", &["\\b(True)\\b", "\\b(False)\\b"]);
+    bulk_add(&mut result, "function", &[
+        "def\\s+([a-z_][A-Za-z0-9_]*)",
+        "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
+        "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
+    ]);
+    result
 }
 
-fn cgi_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.keyword("reference", r"(?:[$@%][A-Za-z_]\w*(?:::\w+)*|\$[0-9]+)");
-        result.keyword("operator", r"->|=>|=~|!~|<=>|\.\.=|\.{2,3}|\*\*|//=");
-        result.bounded("comment", r"^=(?:pod|head[1-6]|over|item|begin|for|encoding)\b", r"^=cut\b", false);
-        add_keywords(&mut result, &["state", "given", "when", "default", "say", "unless"]);
-        result.keyword("comment", "(#.*)$");
-        result.bounded_interp("string", "\"", "\"", r"\$\{", r"\}", true);
-        result.bounded("string", "(?:m|s)/", "/", true);
-        result.bounded("string", "\'", "\'", true);
-        result.keyword("string", r"(\:[a-zA-Z_]+)");
-        add_keywords(&mut result, &[
-            "if", "else", "elsif", "unless", "while", "for", "foreach", "until", "do", "next",
-            "last", "goto", "return", "sub", "my", "local", "our", "package", "use", "require",
-            "import", "undef", "and", "or", "not", "eq", "ne", "lt", "le", "gt", "ge", "cmp",
-            "qw", "scalar", "array", "hash", "undef", "undef", "ref", "bless", "glob", "filehandle",
-            "code", "regexp", "integer", "float", "string", "boolean", "reference", "die",
-        ]);
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)");
-        bulk_add(&mut result, "operator", &[
-            "!!", "=", "\\+", "\\-", "\\*", "[^/](/)[^/]", "\\+=", "\\-=", "\\*=", "\\\\=",
-            "==", "!=", "\\?", ">=", "<=", "<", ">", "\\$","&&", "\\|\\|", "!", "&", "\\|",
-            "\\^", "(?:\\\\)?%", "\\\\@",
-        ]);
-        bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
-        bulk_add(&mut result, "function", &[
-            "sub\\s+([a-z_][A-Za-z0-9_]*)",
-            "^\\s*([a-z_][A-Za-z0-9_]*)\\s+[^=]",
-            "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
-            "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
-        ]);
-        result
-    })
+fn ruby() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.keyword("digit", r"\b(?:0x[\da-fA-F_]+|0b[01_]+|0o[0-7_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)(?:r)?i?\b");
+    result.keyword("reference", r"(?:@@?|\$)[A-Za-z_]\w*");
+    result.keyword("namespace", r"\b([A-Z]\w*)::");
+    result.keyword("operator", r"&\.|\.\.\.?|<=>|===|=~|!~|=>|\*\*=?");
+    result.keyword("comment", "(#.*)$");
+    result.bounded("comment", "=begin", "=end", false);
+    result.bounded_interp("string", "\"", "\"", "#\\{", "\\}", true);
+    result.bounded("string", "\'", "\'", true);
+    result.keyword("string", r"(\:[a-zA-Z_]+)");
+    add_keywords(&mut result, &[
+        "__ENCODING__", "__LINE__", "__FILE__", "BEGIN", "END", "alias", "and", "begin", "break",
+        "case", "class", "def", "defined?", "do", "else", "elsif", "end", "ensure", "for", "if",
+        "in", "module", "next", "nil", "not", "or", "redo", "rescue", "retry", "return", "self",
+        "super", "then", "undef", "unless", "until", "when", "while", "yield", "extend", "include",
+        "attr_reader", "attr_writer", "attr_accessor",
+    ]);
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    result.keyword("struct", "class\\s+([A-Za-z0-9_]+)");
+    bulk_add(&mut result, "operator", &[
+        "!!", "=", "\\+", "\\-", "\\*", "[^/](/)[^/]", "\\+=", "\\-=", "\\*=", "\\\\=",
+        "==", "!=", "\\?", ">=", "<=", "<", ">", "&&", "\\|\\|", "!", "&", "\\|", "\\^",
+        "%",
+    ]);
+    bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
+    bulk_add(&mut result, "function", &[
+        "def\\s+([a-z_][A-Za-z0-9_]*)",
+        "^\\s*([a-z_][A-Za-z0-9_]*)\\s+[^=]",
+        "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
+        "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
+    ]);
+    result
 }
 
-fn lua_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        for equals in ["", "=", "==", "==="] {
-            result.bounded("comment", &format!(r"--\[{equals}\["), &format!(r"\]{equals}\]"), false);
-            result.bounded("string", &format!(r"\[{equals}\["), &format!(r"\]{equals}\]"), false);
-        }
-        result.keyword("digit", r"(?i)\b(?:0x[\da-f]+(?:\.[\da-f]+)?(?:p[+-]?\d+)?|\d+(?:\.\d+)?(?:e[+-]?\d+)?)\b");
-        result.keyword("boolean", r"\b(?:true|false)\b");
-        result.keyword("attribute", r"<(?:const|close)>");
-        result.keyword("operator", r"\.\.\.?|//|::|~=|<<|>>|[&|~^]");
-
-        result.keyword("comment", "(--.*)$");
-        result.bounded("string", "\"", "\"", true);
-        result.bounded("string", "\'", "\'", true);
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)\\b");
-        bulk_add(&mut result, "function", &[
-            "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
-            "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
-        ]);
-        bulk_add(&mut result, "operator", &[
-            r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)",
-            r"(\+=)", r"(\-=)", r"(\*=)", r"(\\=)", r"(\.\.)", r"(==)", r"(~=)",
-            r"(>=)", r"(<=)", r"(<)", r"(>)", r"(#)", r"(<<)", r"(>>)", r"\b(and)\b",
-            r"\b(or)\b", r"\b(not)\b",
-        ]);
-        add_keywords(&mut result, &[
-            "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in",
-            "local", "nil", "repeat", "return", "then", "true", "until", "while", "self",
-        ]);
-        result
-    })
+fn perl() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.keyword("reference", r"(?:[$@%][A-Za-z_]\w*(?:::\w+)*|\$[0-9]+)");
+    result.keyword("operator", r"->|=>|=~|!~|<=>|\.\.=|\.{2,3}|\*\*|//=");
+    result.bounded("comment", r"^=(?:pod|head[1-6]|over|item|begin|for|encoding)\b", r"^=cut\b", false);
+    add_keywords(&mut result, &["state", "given", "when", "default", "say", "unless"]);
+    result.keyword("comment", "(#.*)$");
+    result.bounded_interp("string", "\"", "\"", r"\$\{", r"\}", true);
+    result.bounded("string", "(?:m|s)/", "/", true);
+    result.bounded("string", "\'", "\'", true);
+    result.keyword("string", r"(\:[a-zA-Z_]+)");
+    add_keywords(&mut result, &[
+        "if", "else", "elsif", "unless", "while", "for", "foreach", "until", "do", "next",
+        "last", "goto", "return", "sub", "my", "local", "our", "package", "use", "require",
+        "import", "undef", "and", "or", "not", "eq", "ne", "lt", "le", "gt", "ge", "cmp",
+        "qw", "scalar", "array", "hash", "undef", "undef", "ref", "bless", "glob", "filehandle",
+        "code", "regexp", "integer", "float", "string", "boolean", "reference", "die",
+    ]);
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)");
+    bulk_add(&mut result, "operator", &[
+        "!!", "=", "\\+", "\\-", "\\*", "[^/](/)[^/]", "\\+=", "\\-=", "\\*=", "\\\\=",
+        "==", "!=", "\\?", ">=", "<=", "<", ">", "\\$","&&", "\\|\\|", "!", "&", "\\|",
+        "\\^", "(?:\\\\)?%", "\\\\@",
+    ]);
+    bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
+    bulk_add(&mut result, "function", &[
+        "sub\\s+([a-z_][A-Za-z0-9_]*)",
+        "^\\s*([a-z_][A-Za-z0-9_]*)\\s+[^=]",
+        "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
+        "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
+    ]);
+    result
 }
 
-fn r_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.keyword("operator", r"<<-|->>|<-|->|\|>|%[^%\s]*%|:::?|\|\||&&");
-        result.keyword("digit", r"(?i)\b(?:0x[\da-f]+(?:\.[\da-f]+)?(?:p[+-]?\d+)?|\d+(?:\.\d+)?(?:e[+-]?\d+)?)[li]?\b");
-        result.bounded("reference", "`", "`", true);
-        result.keyword("comment", "(#.*)$");
-        result.bounded("string", "\"", "\"", true);
-        result.bounded("string", "\'", "\'", true);
-        bulk_add(&mut result, "boolean", &["\\b(FALSE)\\b", "\\b(TRUE)\\b"]);
-        add_keywords(&mut result, &[
-            "if", "else", "repeat", "while", "function", "for", "in", "next", "break", "TRUE",
-            "FALSE", "NULL", "Inf", "NaN", "NA", "NA_integer_", "NA_real_", "NA_complex_",
-            "NA_character_", r"\.\.\.",
-        ]);
-        result.keyword("attribute", "@.*$");
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        result.keyword("struct", "class\\s+([A-Za-z0-9_]+)");
-        bulk_add(&mut result, "operator", &[
-            r"<-", r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"(\s//\s)", r"(&)", r"(%)",
-            r"(\+=)", r"(\-=)", r"(\*=)", r"(\\=)", r"(\$)", r"(\|)", r"(==)", r"(!=)", r"(>=)",
-            r"(<=)", r"(<)", r"(>)", r"(\?)",
-        ]);
-        bulk_add(&mut result, "function", &[
-            "def\\s+([a-z_][A-Za-z0-9_]*)",
-            "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
-            "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
-        ]);
-        result
-    })
+fn lua() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    for equals in ["", "=", "==", "==="] {
+        result.bounded("comment", &format!(r"--\[{equals}\["), &format!(r"\]{equals}\]"), false);
+        result.bounded("string", &format!(r"\[{equals}\["), &format!(r"\]{equals}\]"), false);
+    }
+    result.keyword("digit", r"(?i)\b(?:0x[\da-f]+(?:\.[\da-f]+)?(?:p[+-]?\d+)?|\d+(?:\.\d+)?(?:e[+-]?\d+)?)\b");
+    result.keyword("boolean", r"\b(?:true|false)\b");
+    result.keyword("attribute", r"<(?:const|close)>");
+    result.keyword("operator", r"\.\.\.?|//|::|~=|<<|>>|[&|~^]");
+
+    result.keyword("comment", "(--.*)$");
+    result.bounded("string", "\"", "\"", true);
+    result.bounded("string", "\'", "\'", true);
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)\\b");
+    bulk_add(&mut result, "function", &[
+        "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
+        "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
+    ]);
+    bulk_add(&mut result, "operator", &[
+        r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)",
+        r"(\+=)", r"(\-=)", r"(\*=)", r"(\\=)", r"(\.\.)", r"(==)", r"(~=)",
+        r"(>=)", r"(<=)", r"(<)", r"(>)", r"(#)", r"(<<)", r"(>>)", r"\b(and)\b",
+        r"\b(or)\b", r"\b(not)\b",
+    ]);
+    add_keywords(&mut result, &[
+        "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in",
+        "local", "nil", "repeat", "return", "then", "true", "until", "while", "self",
+    ]);
+    result
 }
 
-fn go_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.keyword("digit", r"(?i)\b(?:0x_?[\da-f][\da-f_]*(?:\.[\da-f_]+)?(?:p[+-]?[\d_]+)?|0b[01_]+|0o[0-7_]+|\d[\d_]*(?:\.[\d_]+)?(?:e[+-]?[\d_]+)?)(?:i)?\b");
-        result.keyword("operator", r"<-|&\^=?|\.\.\.|\+\+|--|<<=?|>>=?|&&|\|\|");
-        result.keyword("struct", r"\btype\s+(\w+)");
-        add_keywords(&mut result, &["any", "comparable", "nil", "iota", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "make", "new", "len", "cap", "append", "copy", "delete", "clear", "min", "max", "panic", "recover"]);
-        result.bounded("comment", r"/\*", r"\*/", false);
-        result.keyword("comment", "(//.*)$");
-        result.bounded("string", "\"", "\"", true);
-        result.bounded("string", "`", "`", false);
-        bulk_add(&mut result, "character", &[r"'[^\\]'", "'\\\\.'"]);
-        add_keywords(&mut result, &[
-            "break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough",
-            "for", "func", "go", "goto", "if", "import", "interface", "map", "package", "range",
-            "return", "select", "struct", "switch", "type", "var", "bool", "byte", "complex64", "complex128",
-            "error", "float32", "float64", "int", "int8", "int16", "int32", "int64", "rune", "string",
-        ]);
-        bulk_add(&mut result, "operator", &[
-            ":=", "=", "\\+", "\\-", "\\*", "[^/](/)[^/]", "\\+=", "\\-=", "\\*=", "\\\\=",
-            "==", "!=", "\\?", ">=", "<=", "<", ">",
-        ]);
-        bulk_add(&mut result, "digit", &["\\b(\\d+\\.\\d+|\\d+)", "\\b(\\d+\\.\\d+(?:f32|f64))"]);
-        bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
-        bulk_add(&mut result, "function", &[
-            "func\\s+([A-Za-z0-9_]+)\\s*\\(",
-            "\\.([A-Za-z0-9_]+)\\s*\\(",
-            "([A-Za-z0-9_]+)\\s*\\(",
-        ]);
-        bulk_add(&mut result, "reference", &["&"]);
-        result
-    })
+fn r() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.keyword("operator", r"<<-|->>|<-|->|\|>|%[^%\s]*%|:::?|\|\||&&");
+    result.keyword("digit", r"(?i)\b(?:0x[\da-f]+(?:\.[\da-f]+)?(?:p[+-]?\d+)?|\d+(?:\.\d+)?(?:e[+-]?\d+)?)[li]?\b");
+    result.bounded("reference", "`", "`", true);
+    result.keyword("comment", "(#.*)$");
+    result.bounded("string", "\"", "\"", true);
+    result.bounded("string", "\'", "\'", true);
+    bulk_add(&mut result, "boolean", &["\\b(FALSE)\\b", "\\b(TRUE)\\b"]);
+    add_keywords(&mut result, &[
+        "if", "else", "repeat", "while", "function", "for", "in", "next", "break", "TRUE",
+        "FALSE", "NULL", "Inf", "NaN", "NA", "NA_integer_", "NA_real_", "NA_complex_",
+        "NA_character_", r"\.\.\.",
+    ]);
+    result.keyword("attribute", "@.*$");
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    result.keyword("struct", "class\\s+([A-Za-z0-9_]+)");
+    bulk_add(&mut result, "operator", &[
+        r"<-", r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"(\s//\s)", r"(&)", r"(%)",
+        r"(\+=)", r"(\-=)", r"(\*=)", r"(\\=)", r"(\$)", r"(\|)", r"(==)", r"(!=)", r"(>=)",
+        r"(<=)", r"(<)", r"(>)", r"(\?)",
+    ]);
+    bulk_add(&mut result, "function", &[
+        "def\\s+([a-z_][A-Za-z0-9_]*)",
+        "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
+        "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
+    ]);
+    result
+}
+
+fn go() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.keyword("digit", r"(?i)\b(?:0x_?[\da-f][\da-f_]*(?:\.[\da-f_]+)?(?:p[+-]?[\d_]+)?|0b[01_]+|0o[0-7_]+|\d[\d_]*(?:\.[\d_]+)?(?:e[+-]?[\d_]+)?)(?:i)?\b");
+    result.keyword("operator", r"<-|&\^=?|\.\.\.|\+\+|--|<<=?|>>=?|&&|\|\|");
+    result.keyword("struct", r"\btype\s+(\w+)");
+    add_keywords(&mut result, &["any", "comparable", "nil", "iota", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "make", "new", "len", "cap", "append", "copy", "delete", "clear", "min", "max", "panic", "recover"]);
+    result.bounded("comment", r"/\*", r"\*/", false);
+    result.keyword("comment", "(//.*)$");
+    result.bounded("string", "\"", "\"", true);
+    result.bounded("string", "`", "`", false);
+    bulk_add(&mut result, "character", &[r"'[^\\]'", "'\\\\.'"]);
+    add_keywords(&mut result, &[
+        "break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough",
+        "for", "func", "go", "goto", "if", "import", "interface", "map", "package", "range",
+        "return", "select", "struct", "switch", "type", "var", "bool", "byte", "complex64", "complex128",
+        "error", "float32", "float64", "int", "int8", "int16", "int32", "int64", "rune", "string",
+    ]);
+    bulk_add(&mut result, "operator", &[
+        ":=", "=", "\\+", "\\-", "\\*", "[^/](/)[^/]", "\\+=", "\\-=", "\\*=", "\\\\=",
+        "==", "!=", "\\?", ">=", "<=", "<", ">",
+    ]);
+    bulk_add(&mut result, "digit", &["\\b(\\d+\\.\\d+|\\d+)", "\\b(\\d+\\.\\d+(?:f32|f64))"]);
+    bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
+    bulk_add(&mut result, "function", &[
+        "func\\s+([A-Za-z0-9_]+)\\s*\\(",
+        "\\.([A-Za-z0-9_]+)\\s*\\(",
+        "([A-Za-z0-9_]+)\\s*\\(",
+    ]);
+    bulk_add(&mut result, "reference", &["&"]);
+    result
 }
 
 fn javascript_rules(h: &mut Highlighter) {
@@ -460,599 +452,548 @@ fn javascript_rules(h: &mut Highlighter) {
     add_keywords(h, &["async", "await", "of", "from", "get", "set", "BigInt", "Promise", "Symbol", "Map", "Set"]);
 }
 
-fn js_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        javascript_rules(&mut result);
-        add_keywords(&mut result, &[
-            "abstract", "arguments", "await", "boolean", "break", "byte", "case", "catch", "char",
-            "class", "const", "continue", "debugger", "default", "delete", "do", "double", "else",
-            "enum", "eval", "export", "extends", "final", "finally", "float", "for", "of", "function",
-            "goto", "if", "implements", "import", "in", "instanceof", "int", "interface", "let", "long",
-            "native", "new", "null", "package", "private", "protected", "public", "return", "short",
-            "static", "super", "switch", "synchronized", "this", "throw", "throws", "transient", "try",
-            "typeof", "var", "void", "volatile", "console", "while", "with", "yield", "undefined", "NaN",
-            "-Infinity", "Infinity",
-        ]);
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        result.keyword("struct", "class\\s+([A-Za-z0-9_]+)");
-        bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
-        bulk_add(&mut result, "function", &[
-            "function\\s+([a-z_][A-Za-z0-9_]*)",
-            "\\b([a-z_][A-Za-z0-9_]*)\\s*\\(",
-            "\\.([a-z_][A-Za-z0-9_]*)\\s*",
-        ]);
-        bulk_add(&mut result, "operator", &[
-            r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(%)", r"(\+=)",
-            r"(\-=)", r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)",
-            r"(>)", r"(<<)", r"(>>)", r"(\&\&)", r"(\|\|)", r"(!)\S",
-        ]);
-        result
-    })
+fn javascript() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    javascript_rules(&mut result);
+    add_keywords(&mut result, &[
+        "abstract", "arguments", "await", "boolean", "break", "byte", "case", "catch", "char",
+        "class", "const", "continue", "debugger", "default", "delete", "do", "double", "else",
+        "enum", "eval", "export", "extends", "final", "finally", "float", "for", "of", "function",
+        "goto", "if", "implements", "import", "in", "instanceof", "int", "interface", "let", "long",
+        "native", "new", "null", "package", "private", "protected", "public", "return", "short",
+        "static", "super", "switch", "synchronized", "this", "throw", "throws", "transient", "try",
+        "typeof", "var", "void", "volatile", "console", "while", "with", "yield", "undefined", "NaN",
+        "-Infinity", "Infinity",
+    ]);
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    result.keyword("struct", "class\\s+([A-Za-z0-9_]+)");
+    bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
+    bulk_add(&mut result, "function", &[
+        "function\\s+([a-z_][A-Za-z0-9_]*)",
+        "\\b([a-z_][A-Za-z0-9_]*)\\s*\\(",
+        "\\.([a-z_][A-Za-z0-9_]*)\\s*",
+    ]);
+    bulk_add(&mut result, "operator", &[
+        r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(%)", r"(\+=)",
+        r"(\-=)", r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)",
+        r"(>)", r"(<<)", r"(>>)", r"(\&\&)", r"(\|\|)", r"(!)\S",
+    ]);
+    result
 }
 
-fn ts_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        javascript_rules(&mut result);
-        result.keyword("attribute", r"@[A-Za-z_$][\w$]*");
-        result.keyword("struct", r"\b(?:interface|type|enum)\s+([A-Za-z_$][\w$]*)");
-        add_keywords(&mut result, &["satisfies", "override", "accessor", "out", "bigint", "intrinsic"]);
-        add_keywords(&mut result, &[
-            "abstract", "any", "as", "asserts", "boolean", "break", "case", "catch", "class", "const", "constructor",
-            "continue", "debugger", "declare", "default", "delete", "do", "else", "enum", "export", "extends", "false",
-            "finally", "for", "from", "function", "get", "if", "implements", "import", "in", "infer", "instanceof",
-            "interface", "is", "keyof", "let", "module", "namespace", "never", "new", "null", "number", "object", "package",
-            "private", "protected", "public", "readonly", "require", "global", "return", "set", "static", "string",
-            "super", "switch", "symbol", "this", "throw", "true", "try", "type", "typeof", "undefined", "unique", "unknown",
-            "var", "void", "while", "with", "yield",
-        ]);
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        result.keyword("struct", "class\\s+([A-Za-z0-9_]+)");
-        bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
-        bulk_add(&mut result, "function", &[
-            "function\\s+([a-z_][A-Za-z0-9_]*)",
-            "\\b([a-z_][A-Za-z0-9_]*)\\s*\\(",
-            "\\.([a-z_][A-Za-z0-9_]*)\\s*",
-        ]);
-        bulk_add(&mut result, "operator", &[
-            r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(%)", r"(\+=)", r"(\-=)",
-            r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(<<)", r"(>>)",
-            r"(\&\&)", r"(\|\|)", r"(!)\S",
-        ]);
-        result
-    })
+fn typescript() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    javascript_rules(&mut result);
+    result.keyword("attribute", r"@[A-Za-z_$][\w$]*");
+    result.keyword("struct", r"\b(?:interface|type|enum)\s+([A-Za-z_$][\w$]*)");
+    add_keywords(&mut result, &["satisfies", "override", "accessor", "out", "bigint", "intrinsic"]);
+    add_keywords(&mut result, &[
+        "abstract", "any", "as", "asserts", "boolean", "break", "case", "catch", "class", "const", "constructor",
+        "continue", "debugger", "declare", "default", "delete", "do", "else", "enum", "export", "extends", "false",
+        "finally", "for", "from", "function", "get", "if", "implements", "import", "in", "infer", "instanceof",
+        "interface", "is", "keyof", "let", "module", "namespace", "never", "new", "null", "number", "object", "package",
+        "private", "protected", "public", "readonly", "require", "global", "return", "set", "static", "string",
+        "super", "switch", "symbol", "this", "throw", "true", "try", "type", "typeof", "undefined", "unique", "unknown",
+        "var", "void", "while", "with", "yield",
+    ]);
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    result.keyword("struct", "class\\s+([A-Za-z0-9_]+)");
+    bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
+    bulk_add(&mut result, "function", &[
+        "function\\s+([a-z_][A-Za-z0-9_]*)",
+        "\\b([a-z_][A-Za-z0-9_]*)\\s*\\(",
+        "\\.([a-z_][A-Za-z0-9_]*)\\s*",
+    ]);
+    bulk_add(&mut result, "operator", &[
+        r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(%)", r"(\+=)", r"(\-=)",
+        r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(<<)", r"(>>)",
+        r"(\&\&)", r"(\|\|)", r"(!)\S",
+    ]);
+    result
 }
 
-fn dart_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.keyword("attribute", r"@[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*");
-        result.keyword("operator", r"\?\?=?|\?\.|\?\.\.|\.\.\.?|=>|~/=?|>>>=?");
-        result.bounded("string", "\\br\"\"\"", "\"\"\"", false);
-        result.bounded("string", r"\br'''", "'''", false);
-        result.bounded("string", r#"\br""#, "\"", false);
-        result.bounded("string", r"\br'", "'", false);
-        add_keywords(&mut result, &["base", "sealed", "augment", "when", "String", "Record", "Never"]);
-        result.bounded("comment", r"/\*", r"\*/", false);
-        result.keyword("comment", "//.*$");
-        result.bounded("string", "\"\"\"", "\"\"\"", true);
-        result.bounded("string", "\'\'\'", "\'\'\'", true);
-        result.bounded_interp("string", "\"", "\"", "\\$\\{", "\\}", true);
-        result.bounded("string", "\'", "\'", true);
-        add_keywords(&mut result, &[
-            "abstract", "as", "assert", "async", "await", "break", "case", "catch", "class", "const", "continue", "covariant", "default",
-            "deferred", "do", "dynamic", "else", "enum", "export", "extends", "extension", "external", "factory", "false", "final", "finally",
-            "for", "Function", "get", "hide", "if", "implements", "import", "in", "inout", "interface", "is", "late", "library", "mixin",
-            "new", "null", "on", "operator", "out", "part", "required", "rethrow", "return", "set", "show", "static", "super", "switch",
-            "sync", "this", "throw", "true", "try", "typedef", "var", "void", "while", "with", "yield", "int", "double", "num", "string",
-        ]);
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]+)");
-        bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
-        bulk_add(&mut result, "function", &[
-            "\\b([a-z_][A-Za-z0-9_]*)(?:<[A-Za-z_]*>)?\\s*\\(",
-            "\\.([a-z_][A-Za-z0-9_]*)\\s*",
-        ]);
-        bulk_add(&mut result, "operator", &[
-            r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)",
-            r"(\-=)", r"(\*=)", r"(\\=)", "~/", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)",
-            r"(>)", "\\?", r"(<<)", r"(>>)", r"(\&\&)", r"(\|\|)", r"(!)\S", "\\?\\?",
-        ]);
-        result
-    })
+fn dart() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.keyword("attribute", r"@[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*");
+    result.keyword("operator", r"\?\?=?|\?\.|\?\.\.|\.\.\.?|=>|~/=?|>>>=?");
+    result.bounded("string", "\\br\"\"\"", "\"\"\"", false);
+    result.bounded("string", r"\br'''", "'''", false);
+    result.bounded("string", r#"\br""#, "\"", false);
+    result.bounded("string", r"\br'", "'", false);
+    add_keywords(&mut result, &["base", "sealed", "augment", "when", "String", "Record", "Never"]);
+    result.bounded("comment", r"/\*", r"\*/", false);
+    result.keyword("comment", "//.*$");
+    result.bounded("string", "\"\"\"", "\"\"\"", true);
+    result.bounded("string", "\'\'\'", "\'\'\'", true);
+    result.bounded_interp("string", "\"", "\"", "\\$\\{", "\\}", true);
+    result.bounded("string", "\'", "\'", true);
+    add_keywords(&mut result, &[
+        "abstract", "as", "assert", "async", "await", "break", "case", "catch", "class", "const", "continue", "covariant", "default",
+        "deferred", "do", "dynamic", "else", "enum", "export", "extends", "extension", "external", "factory", "false", "final", "finally",
+        "for", "Function", "get", "hide", "if", "implements", "import", "in", "inout", "interface", "is", "late", "library", "mixin",
+        "new", "null", "on", "operator", "out", "part", "required", "rethrow", "return", "set", "show", "static", "super", "switch",
+        "sync", "this", "throw", "true", "try", "typedef", "var", "void", "while", "with", "yield", "int", "double", "num", "string",
+    ]);
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]+)");
+    bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
+    bulk_add(&mut result, "function", &[
+        "\\b([a-z_][A-Za-z0-9_]*)(?:<[A-Za-z_]*>)?\\s*\\(",
+        "\\.([a-z_][A-Za-z0-9_]*)\\s*",
+    ]);
+    bulk_add(&mut result, "operator", &[
+        r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)",
+        r"(\-=)", r"(\*=)", r"(\\=)", "~/", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)",
+        r"(>)", "\\?", r"(<<)", r"(>>)", r"(\&\&)", r"(\|\|)", r"(!)\S", "\\?\\?",
+    ]);
+    result
 }
 
-fn c_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        add_keywords(&mut result, &["inline", "restrict", "_Alignas", "_Alignof", "_Atomic", "_Generic", "_Noreturn", "_Static_assert", "_Thread_local", "_BitInt", "alignas", "alignof", "constexpr", "nullptr", "static_assert", "thread_local", "typeof", "typeof_unqual"]);
-        result.keyword("struct", r"\b(?:struct|union|enum)\s+([A-Za-z_]\w*)");
-        result.keyword("operator", r"->|\+\+|--|<<=?|>>=?|##|\|");
-        c_family_numbers(&mut result);
-        result.bounded("comment", r"/\*", r"\*/", false);
-        result.keyword("comment", "(//.*)$");
-        result.bounded("string", "\"", "\"", true);
-        add_keywords(&mut result, &[
-            "auto", "break", "case", "char", "const", "continue", "default", "do", "double",
-            "else", "enum", "extern", "float", "for", "goto", "if", "int", "long", "register",
-            "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef",
-            "union", "unsigned", "void", "volatile", "while", "printf", "fscanf", "scanf",
-            "fputsf", "exit", "stderr", "malloc", "calloc", "bool", "realloc", "free",
-            "strlen", "size_t",
-        ]);
-        result.keyword("struct", "\\}\\s+([A-Za-z0-9_]+)\\s*");
-        result.keyword("attribute", r"^\s*(#\s*[A-Za-z_]\w*)");
-        result.keyword("header", r#"^\s*#\s*include\s*(<[^>]+>|"[^"]+")"#);
-        bulk_add(&mut result, "digit", &["\\b(\\d+\\.\\d+|\\d+)", "\\b(\\d+\\.\\d+(?:f|))"]);
-        bulk_add(&mut result, "character", &[r"'[^\\]'", "'\\\\.'"]);
-        bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
-        bulk_add(&mut result, "function", &[
-            "(int|bool|void|char|double|long|short|size_t)\\s+([a-z_][A-Za-z0-9_]*)\\s*\\(",
-            "\\b([a-z_][A-Za-z0-9_]*)\\s*\\(",
-        ]);
-        bulk_add(&mut result, "operator", &[
-            r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"(%)", r"(\+=)", r"(\-=)",
-            r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(<<)",
-            r"(>>)", r"(\&\&)", r"(\|\|)", r"(!)\S",
-        ]);
-        result
-    })
+fn c() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    add_keywords(&mut result, &["inline", "restrict", "_Alignas", "_Alignof", "_Atomic", "_Generic", "_Noreturn", "_Static_assert", "_Thread_local", "_BitInt", "alignas", "alignof", "constexpr", "nullptr", "static_assert", "thread_local", "typeof", "typeof_unqual"]);
+    result.keyword("struct", r"\b(?:struct|union|enum)\s+([A-Za-z_]\w*)");
+    result.keyword("operator", r"->|\+\+|--|<<=?|>>=?|##|\|");
+    c_family_numbers(&mut result);
+    result.bounded("comment", r"/\*", r"\*/", false);
+    result.keyword("comment", "(//.*)$");
+    result.bounded("string", "\"", "\"", true);
+    add_keywords(&mut result, &[
+        "auto", "break", "case", "char", "const", "continue", "default", "do", "double",
+        "else", "enum", "extern", "float", "for", "goto", "if", "int", "long", "register",
+        "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef",
+        "union", "unsigned", "void", "volatile", "while", "printf", "fscanf", "scanf",
+        "fputsf", "exit", "stderr", "malloc", "calloc", "bool", "realloc", "free",
+        "strlen", "size_t",
+    ]);
+    result.keyword("struct", "\\}\\s+([A-Za-z0-9_]+)\\s*");
+    result.keyword("attribute", r"^\s*(#\s*[A-Za-z_]\w*)");
+    result.keyword("header", r#"^\s*#\s*include\s*(<[^>]+>|"[^"]+")"#);
+    bulk_add(&mut result, "digit", &["\\b(\\d+\\.\\d+|\\d+)", "\\b(\\d+\\.\\d+(?:f|))"]);
+    bulk_add(&mut result, "character", &[r"'[^\\]'", "'\\\\.'"]);
+    bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
+    bulk_add(&mut result, "function", &[
+        "(int|bool|void|char|double|long|short|size_t)\\s+([a-z_][A-Za-z0-9_]*)\\s*\\(",
+        "\\b([a-z_][A-Za-z0-9_]*)\\s*\\(",
+    ]);
+    bulk_add(&mut result, "operator", &[
+        r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"(%)", r"(\+=)", r"(\-=)",
+        r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(<<)",
+        r"(>>)", r"(\&\&)", r"(\|\|)", r"(!)\S",
+    ]);
+    result
 }
 
-fn cpp_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.keyword("namespace", r"\b([a-z_]\w*)::");
-        result.keyword("operator", r"<=>|->\*?|\.\*|\+\+|--|<<=?|>>=?|\|");
-        result.bounded("attribute", r"\[\[", r"\]\]", false);
-        result.bounded("string", r#"\b(?:u8|[uUL])?R"\("#, r#"\)""#, false);
-        add_keywords(&mut result, &["module", "import", "final", "override"]);
-        c_family_numbers(&mut result);
-        result.bounded("comment", r"/\*", r"\*/", false);
-        result.keyword("comment", "(//.*)$");
-        result.bounded("string", "\"", "\"", true);
-        add_keywords(&mut result, &[
-            "alignas", "alignof", "and", "and_eq", "asm", "auto", "bitand", "bitor", "bool", "break", "case",
-            "catch", "char", "char8_t", "char16_t", "char32_t", "class", "compl", "concept", "const", "consteval", "constexpr",
-            "constinit", "const_cast", "continue", "co_await", "co_return", "co_yield", "decltype", "default",
-            "delete", "do", "double", "dynamic_cast", "else", "enum", "explicit", "export", "extern", "false", "float",
-            "for", "friend", "goto", "if", "inline", "int", "long", "mutable", "namespace", "new", "noexcept", "not", "not_eq",
-            "nullptr", "operator", "or", "or_eq", "private", "protected", "public", "register", "reinterpret_cast", "requires", "return",
-            "short", "signed", "sizeof", "static", "static_assert", "static_cast", "struct", "switch", "template", "this",
-            "thread_local", "throw", "true", "try", "typedef", "typeid", "typename", "union", "unsigned", "using", "virtual",
-            "void", "volatile", "wchar_t", "while", "xor", "xor_eq", "std", "string",
-        ]);
-        result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)");
-        result.keyword("attribute", "^\\s*(#[a-zA-Z_]+)\\s*");
-        bulk_add(&mut result, "operator", &[
-            r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"(%)", r"(\+=)", r"(\-=)",
-            r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(<<)",
-            r"(>>)", r"(\&\&)", r"(\|\|)", r"(!)\S", r"(\|)", r"(&)", r"(\^)", r"(~)",
-        ]);
-        result.keyword("header", r#"^\s*#\s*include\s*(<[^>]+>|"[^"]+")"#);
-        bulk_add(&mut result, "digit", &["\\b(\\d+\\.\\d+|\\d+)", "\\b(\\d+\\.\\d+(?:f|))"]);
-        bulk_add(&mut result, "character", &[r"'[^\\]'", "'\\\\.'"]);
-        bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
-        bulk_add(&mut result, "function", &[
-            "(int|bool|void|char|double|long|short|size_t)\\s+([a-z_][A-Za-z0-9_]*)\\s*\\(",
-            "\\b([a-z_][A-Za-z0-9_]*)\\s*\\(",
-        ]);
-        result
-    })
+fn cpp() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.keyword("namespace", r"\b([a-z_]\w*)::");
+    result.keyword("operator", r"<=>|->\*?|\.\*|\+\+|--|<<=?|>>=?|\|");
+    result.bounded("attribute", r"\[\[", r"\]\]", false);
+    result.bounded("string", r#"\b(?:u8|[uUL])?R"\("#, r#"\)""#, false);
+    add_keywords(&mut result, &["module", "import", "final", "override"]);
+    c_family_numbers(&mut result);
+    result.bounded("comment", r"/\*", r"\*/", false);
+    result.keyword("comment", "(//.*)$");
+    result.bounded("string", "\"", "\"", true);
+    add_keywords(&mut result, &[
+        "alignas", "alignof", "and", "and_eq", "asm", "auto", "bitand", "bitor", "bool", "break", "case",
+        "catch", "char", "char8_t", "char16_t", "char32_t", "class", "compl", "concept", "const", "consteval", "constexpr",
+        "constinit", "const_cast", "continue", "co_await", "co_return", "co_yield", "decltype", "default",
+        "delete", "do", "double", "dynamic_cast", "else", "enum", "explicit", "export", "extern", "false", "float",
+        "for", "friend", "goto", "if", "inline", "int", "long", "mutable", "namespace", "new", "noexcept", "not", "not_eq",
+        "nullptr", "operator", "or", "or_eq", "private", "protected", "public", "register", "reinterpret_cast", "requires", "return",
+        "short", "signed", "sizeof", "static", "static_assert", "static_cast", "struct", "switch", "template", "this",
+        "thread_local", "throw", "true", "try", "typedef", "typeid", "typename", "union", "unsigned", "using", "virtual",
+        "void", "volatile", "wchar_t", "while", "xor", "xor_eq", "std", "string",
+    ]);
+    result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)");
+    result.keyword("attribute", "^\\s*(#[a-zA-Z_]+)\\s*");
+    bulk_add(&mut result, "operator", &[
+        r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"(%)", r"(\+=)", r"(\-=)",
+        r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(<<)",
+        r"(>>)", r"(\&\&)", r"(\|\|)", r"(!)\S", r"(\|)", r"(&)", r"(\^)", r"(~)",
+    ]);
+    result.keyword("header", r#"^\s*#\s*include\s*(<[^>]+>|"[^"]+")"#);
+    bulk_add(&mut result, "digit", &["\\b(\\d+\\.\\d+|\\d+)", "\\b(\\d+\\.\\d+(?:f|))"]);
+    bulk_add(&mut result, "character", &[r"'[^\\]'", "'\\\\.'"]);
+    bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
+    bulk_add(&mut result, "function", &[
+        "(int|bool|void|char|double|long|short|size_t)\\s+([a-z_][A-Za-z0-9_]*)\\s*\\(",
+        "\\b([a-z_][A-Za-z0-9_]*)\\s*\\(",
+    ]);
+    result
 }
 
 fn c_family_numbers(h: &mut Highlighter) {
     h.keyword("digit", r"(?i)\b(?:0x[\da-f']+(?:\.[\da-f']+)?(?:p[+-]?[\d']+)?|0b[01']+|\d[\d']*(?:\.[\d']+)?(?:e[+-]?[\d']+)?)(?:u(?:ll?|z)?|(?:ll?|z)u?|f(?:16|32|64|128)?|bf16)?\b");
 }
 
-fn cs_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.bounded("string", "\"\"\"", "\"\"\"", false);
-        result.bounded_interp("string", r#"\$""#, "\"", r"\{", r"\}", true);
-        result.bounded("string", r#"@""#, "\"", false);
-        result.keyword("operator", r"\?\?=?|\?\.|=>|\.\.|>>>=?|\|");
-        result.keyword("digit", r"(?i)\b(?:0x[\da-f_]+|0b[01_]+|\d[\d_]*(?:\.[\d_]+)?(?:e[+-]?[\d_]+)?)(?:ul?|lu?|[fdm])?\b");
-        result.keyword("attribute", r"^\s*(\[[A-Z]\w*(?:\([^\]]*\))?\])");
-        add_keywords(&mut result, &["record", "init", "required", "file", "scoped", "notnull", "nint", "nuint"]);
-        result.bounded("comment", r"/\*", r"\*/", false);
-        result.keyword("comment", "(//.*)$");
-        result.bounded("string", "\"", "\"", true);
-        add_keywords(&mut result, &[
-            "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked",
-            "class", "const", "continue", "decimal", "default", "delegate", "do", "double", "else",
-            "enum", "event", "explicit", "extern", "false", "finally", "fixed", "float", "for",
-            "foreach", "goto", "if", "implicit", "in", "int", "interface", "internal", "is", "lock",
-            "long", "namespace", "new", "null", "object", "operator", "out", "override", "params",
-            "private", "protected", "public", "readonly", "ref", "return", "sbyte", "sealed",
-            "short", "sizeof", "stackalloc", "static", "string", "struct", "switch", "this", "throw",
-            "true", "try", "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort", "using",
-            "using", "static", "virtual", "void", "volatile", "while", "add", "alias", "ascending", "async",
-            "await", "by", "descending", "dynamic", "equals", "from", "get", "global", "group",
-            "into", "join", "let", "nameof", "on", "orderby", "partial", "remove", "select", "set",
-            "unmanaged", "value", "var", "when", "where", "with", "yield",
-        ]);
-        result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)");
-        bulk_add(&mut result, "operator", &[
-            r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"(%)", r"(\+=)", r"(\-=)",
-            r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(<<)",
-            r"(>>)", r"(\&\&)", r"(\|\|)", r"(!)\S", r"(\|)", r"(&)", r"(\^)", r"(~)",
-        ]);
-        bulk_add(&mut result, "digit", &["\\b(\\d+\\.\\d+|\\d+)", "\\b(\\d+\\.\\d+(?:f|m|))"]);
-        bulk_add(&mut result, "character", &[r"'[^\\]'", "'\\\\.'"]);
-        bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
-        bulk_add(&mut result, "function", &[
-            "(int|bool|void|char|double|long|short|size_t)\\s+([a-z_][A-Za-z0-9_]*)\\s*\\(",
-            "\\b([a-z_][A-Za-z0-9_]*)\\s*\\(",
-        ]);
-        result
-    })
+fn csharp() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.bounded("string", "\"\"\"", "\"\"\"", false);
+    result.bounded_interp("string", r#"\$""#, "\"", r"\{", r"\}", true);
+    result.bounded("string", r#"@""#, "\"", false);
+    result.keyword("operator", r"\?\?=?|\?\.|=>|\.\.|>>>=?|\|");
+    result.keyword("digit", r"(?i)\b(?:0x[\da-f_]+|0b[01_]+|\d[\d_]*(?:\.[\d_]+)?(?:e[+-]?[\d_]+)?)(?:ul?|lu?|[fdm])?\b");
+    result.keyword("attribute", r"^\s*(\[[A-Z]\w*(?:\([^\]]*\))?\])");
+    add_keywords(&mut result, &["record", "init", "required", "file", "scoped", "notnull", "nint", "nuint"]);
+    result.bounded("comment", r"/\*", r"\*/", false);
+    result.keyword("comment", "(//.*)$");
+    result.bounded("string", "\"", "\"", true);
+    add_keywords(&mut result, &[
+        "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked",
+        "class", "const", "continue", "decimal", "default", "delegate", "do", "double", "else",
+        "enum", "event", "explicit", "extern", "false", "finally", "fixed", "float", "for",
+        "foreach", "goto", "if", "implicit", "in", "int", "interface", "internal", "is", "lock",
+        "long", "namespace", "new", "null", "object", "operator", "out", "override", "params",
+        "private", "protected", "public", "readonly", "ref", "return", "sbyte", "sealed",
+        "short", "sizeof", "stackalloc", "static", "string", "struct", "switch", "this", "throw",
+        "true", "try", "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort", "using",
+        "using", "static", "virtual", "void", "volatile", "while", "add", "alias", "ascending", "async",
+        "await", "by", "descending", "dynamic", "equals", "from", "get", "global", "group",
+        "into", "join", "let", "nameof", "on", "orderby", "partial", "remove", "select", "set",
+        "unmanaged", "value", "var", "when", "where", "with", "yield",
+    ]);
+    result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)");
+    bulk_add(&mut result, "operator", &[
+        r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"(%)", r"(\+=)", r"(\-=)",
+        r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(<<)",
+        r"(>>)", r"(\&\&)", r"(\|\|)", r"(!)\S", r"(\|)", r"(&)", r"(\^)", r"(~)",
+    ]);
+    bulk_add(&mut result, "digit", &["\\b(\\d+\\.\\d+|\\d+)", "\\b(\\d+\\.\\d+(?:f|m|))"]);
+    bulk_add(&mut result, "character", &[r"'[^\\]'", "'\\\\.'"]);
+    bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
+    bulk_add(&mut result, "function", &[
+        "(int|bool|void|char|double|long|short|size_t)\\s+([a-z_][A-Za-z0-9_]*)\\s*\\(",
+        "\\b([a-z_][A-Za-z0-9_]*)\\s*\\(",
+    ]);
+    result
 }
 
-fn swift_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.keyword("digit", r"(?i)\b(?:0x[\da-f_]+(?:\.[\da-f_]+)?(?:p[+-]?[\d_]+)?|0b[01_]+|0o[0-7_]+|\d[\d_]*(?:\.[\d_]+)?(?:e[+-]?[\d_]+)?)\b");
-        result.keyword("attribute", r"[@#][A-Za-z_]\w*");
-        result.keyword("operator", r"\.\.\.|\.\.<|\?\?|===|!==|&&|\|\||->");
-        add_keywords(&mut result, &["actor", "async", "await", "throws", "rethrows", "nonisolated", "isolated", "some", "any", "borrowing", "consuming", "package"]);
-        result.bounded("comment", r"/\*", r"\*/", false);
-        result.keyword("comment", "(//.*)$");
-        result.bounded_interp("string", "#\"", "\"#", "\\\\#?\\(", "\\)", true);
-        result.bounded("string", "\"\"\"", "\"\"\"", true);
-        result.bounded_interp("string", "\"", "\"", "\\\\\\(", "\\)", true);
-        result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)\\b");
-        add_keywords(&mut result, &[
-            "associatedtype", "class", "deinit", "enum", "extension", "fileprivate", "func",
-            "import", "init", "inout", "internal", "let", "open", "operator", "private",
-            "protocol", "public", "static", "struct", "subscript", "typealias", "var", "break",
-            "case", "continue", "default", "defer", "do", "else", "fallthrough", "for", "guard",
-            "if", "in", "repeat", "return", "switch", "where", "while", "as", "catch", "throw",
-            "try", "Any", "false", "is", "nil", "super", "self", "Self", "true", "associativity",
-            "convenience", "dynamic", "didSet", "final", "get", "infix", "indirect", "lazy", "left",
-            "mutating", "none", "nonmutating", "optional", "override", "postfix", "precedence", "prefix",
-            "Protocol", "required", "right", "set", "Type", "unowned", "weak", "willSet", "Int",
-            "String", "Double", "Optional", "endif",
-        ]);
-        bulk_add(&mut result, "operator", &[
-            "=", "\\+", "\\-", "\\*", "[^/](/)[^/]", "\\+=", "\\-=", "\\*=", "\\\\=", "==",
-            "!=", "\\?", ">=", "<=", "<", ">", "!",
-        ]);
-        bulk_add(&mut result, "digit", &["\\b(\\d+\\.\\d+|\\d+)", "\\b(\\d+\\.\\d+(?:f32|f64))"]);
-        bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
-        bulk_add(&mut result, "function", &[
-            "func\\s+([a-z_][A-Za-z0-9_]*)\\s*(?:\\(|<)",
-            "\\.([a-z_][A-Za-z0-9_]*)\\s*\\(",
-            "([a-z_][A-Za-z0-9_]*)\\s*\\(",
-        ]);
-        result
-    })
+fn swift() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.keyword("digit", r"(?i)\b(?:0x[\da-f_]+(?:\.[\da-f_]+)?(?:p[+-]?[\d_]+)?|0b[01_]+|0o[0-7_]+|\d[\d_]*(?:\.[\d_]+)?(?:e[+-]?[\d_]+)?)\b");
+    result.keyword("attribute", r"[@#][A-Za-z_]\w*");
+    result.keyword("operator", r"\.\.\.|\.\.<|\?\?|===|!==|&&|\|\||->");
+    add_keywords(&mut result, &["actor", "async", "await", "throws", "rethrows", "nonisolated", "isolated", "some", "any", "borrowing", "consuming", "package"]);
+    result.bounded("comment", r"/\*", r"\*/", false);
+    result.keyword("comment", "(//.*)$");
+    result.bounded_interp("string", "#\"", "\"#", "\\\\#?\\(", "\\)", true);
+    result.bounded("string", "\"\"\"", "\"\"\"", true);
+    result.bounded_interp("string", "\"", "\"", "\\\\\\(", "\\)", true);
+    result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)\\b");
+    add_keywords(&mut result, &[
+        "associatedtype", "class", "deinit", "enum", "extension", "fileprivate", "func",
+        "import", "init", "inout", "internal", "let", "open", "operator", "private",
+        "protocol", "public", "static", "struct", "subscript", "typealias", "var", "break",
+        "case", "continue", "default", "defer", "do", "else", "fallthrough", "for", "guard",
+        "if", "in", "repeat", "return", "switch", "where", "while", "as", "catch", "throw",
+        "try", "Any", "false", "is", "nil", "super", "self", "Self", "true", "associativity",
+        "convenience", "dynamic", "didSet", "final", "get", "infix", "indirect", "lazy", "left",
+        "mutating", "none", "nonmutating", "optional", "override", "postfix", "precedence", "prefix",
+        "Protocol", "required", "right", "set", "Type", "unowned", "weak", "willSet", "Int",
+        "String", "Double", "Optional", "endif",
+    ]);
+    bulk_add(&mut result, "operator", &[
+        "=", "\\+", "\\-", "\\*", "[^/](/)[^/]", "\\+=", "\\-=", "\\*=", "\\\\=", "==",
+        "!=", "\\?", ">=", "<=", "<", ">", "!",
+    ]);
+    bulk_add(&mut result, "digit", &["\\b(\\d+\\.\\d+|\\d+)", "\\b(\\d+\\.\\d+(?:f32|f64))"]);
+    bulk_add(&mut result, "boolean", &["\\b(true)\\b", "\\b(false)\\b"]);
+    bulk_add(&mut result, "function", &[
+        "func\\s+([a-z_][A-Za-z0-9_]*)\\s*(?:\\(|<)",
+        "\\.([a-z_][A-Za-z0-9_]*)\\s*\\(",
+        "([a-z_][A-Za-z0-9_]*)\\s*\\(",
+    ]);
+    result
 }
 
-fn json_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.keyword("digit", r"-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?");
-        result.keyword("operator", r"[{}\[\]:,]");
-        result.bounded("string", "\"", "\"", true);
-        result.keyword("keyword", r"\b(null)\b");
-        result.keyword("boolean", "\\b(true|false)\\b");
-        result
-    })
+fn json() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.keyword("digit", r"-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?");
+    result.keyword("operator", r"[{}\[\]:,]");
+    result.bounded("string", "\"", "\"", true);
+    result.keyword("keyword", r"\b(null)\b");
+    result.keyword("boolean", "\\b(true|false)\\b");
+    result
 }
 
-fn kotlin_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.keyword("digit", r"(?i)\b(?:0x[\da-f_]+|0b[01_]+|\d[\d_]*(?:\.[\d_]+)?(?:e[+-]?[\d_]+)?)(?:ul?|l|f)?\b");
-        result.keyword("operator", r"\?:|\?\.|!!|::|->|\.\.<|\.\.|!==|===");
-        result.keyword("character", r"'(?:[^'\\]|\\(?:u[\da-fA-F]{4}|.))'");
-        add_keywords(&mut result, &["context", "crossinline", "noinline", "reified", "value", "out", "init", "by", "where"]);
-        result.bounded("comment", r"/\*", r"\*/", false);
-        result.keyword("comment", "(//.*)$");
-        result.bounded_interp("string", "\"\"\"", "\"\"\"", r"\$\{", r"\}", false);
-        result.bounded_interp("string", "\"", "\"", r"\$\{", r"\}", true);
-        result.keyword("attribute", r"@\w+");
-        result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)\\b");
-        result.keyword("boolean", "\\b(true|false)\\b");
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        bulk_add(&mut result, "operator", &[
-            r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)", r"(\-=)",
-            r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(<<)", r"(>>)",
-            r"(\&\&)", r"(\|\|)", r"(!)\S",
-        ]);
-        add_keywords(&mut result, &[
-            "abstract", "actual", "annotation", "companion", "constructor", "enum", "external", "expect",
-            "final", "fun", "inline", "inner", "interface", "internal", "private", "protected", "public",
-            "sealed", "suspend", "tailrec", "vararg", "as", "break", "class", "continue", "do", "else",
-            "false", "for", "if", "in", "is", "null", "object", "infix", "package", "return", "super", "this",
-            "throw", "true", "try", "data", "typealias", "typeof", "val", "when", "while", "var", "operator",
-            "override",
-        ]);
-        bulk_add(&mut result, "function", &[
-            "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
-            "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
-            "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\{",
-        ]);
-        result
-    })
+fn kotlin() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.keyword("digit", r"(?i)\b(?:0x[\da-f_]+|0b[01_]+|\d[\d_]*(?:\.[\d_]+)?(?:e[+-]?[\d_]+)?)(?:ul?|l|f)?\b");
+    result.keyword("operator", r"\?:|\?\.|!!|::|->|\.\.<|\.\.|!==|===");
+    result.keyword("character", r"'(?:[^'\\]|\\(?:u[\da-fA-F]{4}|.))'");
+    add_keywords(&mut result, &["context", "crossinline", "noinline", "reified", "value", "out", "init", "by", "where"]);
+    result.bounded("comment", r"/\*", r"\*/", false);
+    result.keyword("comment", "(//.*)$");
+    result.bounded_interp("string", "\"\"\"", "\"\"\"", r"\$\{", r"\}", false);
+    result.bounded_interp("string", "\"", "\"", r"\$\{", r"\}", true);
+    result.keyword("attribute", r"@\w+");
+    result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)\\b");
+    result.keyword("boolean", "\\b(true|false)\\b");
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    bulk_add(&mut result, "operator", &[
+        r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)", r"(\-=)",
+        r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(<<)", r"(>>)",
+        r"(\&\&)", r"(\|\|)", r"(!)\S",
+    ]);
+    add_keywords(&mut result, &[
+        "abstract", "actual", "annotation", "companion", "constructor", "enum", "external", "expect",
+        "final", "fun", "inline", "inner", "interface", "internal", "private", "protected", "public",
+        "sealed", "suspend", "tailrec", "vararg", "as", "break", "class", "continue", "do", "else",
+        "false", "for", "if", "in", "is", "null", "object", "infix", "package", "return", "super", "this",
+        "throw", "true", "try", "data", "typealias", "typeof", "val", "when", "while", "var", "operator",
+        "override",
+    ]);
+    bulk_add(&mut result, "function", &[
+        "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
+        "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
+        "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\{",
+    ]);
+    result
 }
 
-fn java_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.bounded("string", "\"\"\"", "\"\"\"", true);
-        result.keyword("character", r"'(?:[^'\\]|\\(?:u[\da-fA-F]{4}|[0-7]{1,3}|.))'");
-        result.keyword("operator", r"->|::|\+\+|--|>>>=?|&=|\|=|\^=");
-        add_keywords(&mut result, &["record", "sealed", "non-sealed", "permits", "yield", "when", "module", "exports", "opens", "requires", "transitive", "provides", "uses", "to", "with"]);
-        result.bounded("comment", r"/\*", r"\*/", false);
-        result.keyword("comment", "(//.*)$");
-        result.bounded("string", "\"", "\"", true);
-        result.keyword("attribute", r"@\w+");
-        result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)\\b");
-        result.keyword("boolean", "\\b(true|false)\\b");
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        bulk_add(&mut result, "operator", &[
-            r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)", r"(\-=)",
-            r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(<<)", r"(>>)",
-            r"(\&\&)", r"(\|\|)", r"(!)\S",
-        ]);
-        add_keywords(&mut result, &[
-            "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue",
-            "default", "do", "double", "else", "enum", "extends", "final", "finally", "float", "for", "if", "goto",
-            "implements", "import", "instanceof", "int", "interface", "long", "native", "new", "package", "private",
-            "protected", "public", "return", "short", "static", "strictfp", "super", "switch", "synchronized", "this",
-            "throw", "throws", "transient", "try", "var", "void", "volatile", "while", "null",
-        ]);
-        bulk_add(&mut result, "function", &[
-            "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
-            "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
-        ]);
-        result
-    })
+fn java() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.bounded("string", "\"\"\"", "\"\"\"", true);
+    result.keyword("character", r"'(?:[^'\\]|\\(?:u[\da-fA-F]{4}|[0-7]{1,3}|.))'");
+    result.keyword("operator", r"->|::|\+\+|--|>>>=?|&=|\|=|\^=");
+    add_keywords(&mut result, &["record", "sealed", "non-sealed", "permits", "yield", "when", "module", "exports", "opens", "requires", "transitive", "provides", "uses", "to", "with"]);
+    result.bounded("comment", r"/\*", r"\*/", false);
+    result.keyword("comment", "(//.*)$");
+    result.bounded("string", "\"", "\"", true);
+    result.keyword("attribute", r"@\w+");
+    result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)\\b");
+    result.keyword("boolean", "\\b(true|false)\\b");
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    bulk_add(&mut result, "operator", &[
+        r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)", r"(\-=)",
+        r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(<<)", r"(>>)",
+        r"(\&\&)", r"(\|\|)", r"(!)\S",
+    ]);
+    add_keywords(&mut result, &[
+        "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue",
+        "default", "do", "double", "else", "enum", "extends", "final", "finally", "float", "for", "if", "goto",
+        "implements", "import", "instanceof", "int", "interface", "long", "native", "new", "package", "private",
+        "protected", "public", "return", "short", "static", "strictfp", "super", "switch", "synchronized", "this",
+        "throw", "throws", "transient", "try", "var", "void", "volatile", "while", "null",
+    ]);
+    bulk_add(&mut result, "function", &[
+        "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
+        "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
+    ]);
+    result
 }
 
-fn vb_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.keyword("comment", r"(?i)(?:^|:)\s*(rem(?:\s.*)?$)");
-        result.keyword("digit", r"(?i)&(?:h[\da-f_]+|o[0-7_]+|b[01_]+)\b");
-        result.keyword("boolean", r"(?i)\b(?:true|false)\b");
-        result.keyword("attribute", r"(?i)^\s*(#(?:if|elseif|else|end\s+if|const|region|end\s+region)\b)");
-        result.keyword("operator", r"<>|\?\.|\\=?|\^|&");
-        result.keyword("comment", "('.*)$");
-        result.bounded("string", "\"", "\"", true);
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        bulk_add(&mut result, "function", &["\\b([A-Za-z0-9_\\?!]*)\\s*\\("]);
-        bulk_add(&mut result, "operator", &[
-            r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)", r"(\-=)",
-            r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(<<)", r"(>>)",
-            r"(\&\&)", r"(\|\|)", r"(!)\S",
-        ]);
-        add_keywords_case_indep(&mut result, &[
-            "AddHandler", "AddressOf", "Alias", "And", "AndAlso", "Ansi", "As", "Assembly", "Auto", "Boolean",
-            "ByRef", "Byte", "ByVal", "Call", "Case", "Catch", "CBool", "CByte", "CChar", "CDate", "CDec", "CDbl",
-            "Char", "CInt", "Class", "CLng", "CObj", "Const", "CShort", "CSng", "CStr", "CType", "Date", "Decimal",
-            "Declare", "Default", "Delegate", "Dim", "DirectCast", "Do", "Double", "Each", "Else", "ElseIf", "End",
-            "Enum", "Erase", "Error", "Event", "Exit", "False", "Finally", "For", "Friend", "Function", "Get", "GetType",
-            "GoSub", "GoTo", "Handles", "If", "Implements", "Imports", "In", "Inherits", "Integer", "Interface",
-            "Is", "IsNot", "Let", "Lib", "Like", "Long", "Loop", "Me", "Mod", "Module", "MustInherit", "MustOverride",
-            "MyBase", "MyClass", "Namespace", "Narrowing", "New", "Next", "Not", "Nothing", "NotInheritable",
-            "NotOverridable", "Object", "Of", "On", "Operator", "Option", "Optional", "Or", "OrElse", "Out", "Overloads",
-            "Overridable", "Overrides", "ParamArray", "Partial", "Private", "Property", "Protected", "Public", "RaiseEvent",
-            "ReadOnly", "ReDim", "REM", "RemoveHandler", "Resume", "Return", "SByte", "Select", "Set", "Shadows", "Shared",
-            "Short", "Single", "Static", "Step", "Stop", "String", "Structure", "Sub", "SyncLock", "Then", "Throw", "To",
-            "True", "Try", "TryCast", "TypeOf", "UInteger", "ULong", "UShort", "Using", "Variant", "Wend", "When", "While",
-            "Widening", "With", "WithEvents", "WriteOnly", "Xor", "Console",
-        ]);
-        result
-    })
+fn visual_basic() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.keyword("comment", r"(?i)(?:^|:)\s*(rem(?:\s.*)?$)");
+    result.keyword("digit", r"(?i)&(?:h[\da-f_]+|o[0-7_]+|b[01_]+)\b");
+    result.keyword("boolean", r"(?i)\b(?:true|false)\b");
+    result.keyword("attribute", r"(?i)^\s*(#(?:if|elseif|else|end\s+if|const|region|end\s+region)\b)");
+    result.keyword("operator", r"<>|\?\.|\\=?|\^|&");
+    result.keyword("comment", "('.*)$");
+    result.bounded("string", "\"", "\"", true);
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    bulk_add(&mut result, "function", &["\\b([A-Za-z0-9_\\?!]*)\\s*\\("]);
+    bulk_add(&mut result, "operator", &[
+        r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)", r"(\-=)",
+        r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(<<)", r"(>>)",
+        r"(\&\&)", r"(\|\|)", r"(!)\S",
+    ]);
+    add_keywords_case_indep(&mut result, &[
+        "AddHandler", "AddressOf", "Alias", "And", "AndAlso", "Ansi", "As", "Assembly", "Auto", "Boolean",
+        "ByRef", "Byte", "ByVal", "Call", "Case", "Catch", "CBool", "CByte", "CChar", "CDate", "CDec", "CDbl",
+        "Char", "CInt", "Class", "CLng", "CObj", "Const", "CShort", "CSng", "CStr", "CType", "Date", "Decimal",
+        "Declare", "Default", "Delegate", "Dim", "DirectCast", "Do", "Double", "Each", "Else", "ElseIf", "End",
+        "Enum", "Erase", "Error", "Event", "Exit", "False", "Finally", "For", "Friend", "Function", "Get", "GetType",
+        "GoSub", "GoTo", "Handles", "If", "Implements", "Imports", "In", "Inherits", "Integer", "Interface",
+        "Is", "IsNot", "Let", "Lib", "Like", "Long", "Loop", "Me", "Mod", "Module", "MustInherit", "MustOverride",
+        "MyBase", "MyClass", "Namespace", "Narrowing", "New", "Next", "Not", "Nothing", "NotInheritable",
+        "NotOverridable", "Object", "Of", "On", "Operator", "Option", "Optional", "Or", "OrElse", "Out", "Overloads",
+        "Overridable", "Overrides", "ParamArray", "Partial", "Private", "Property", "Protected", "Public", "RaiseEvent",
+        "ReadOnly", "ReDim", "REM", "RemoveHandler", "Resume", "Return", "SByte", "Select", "Set", "Shadows", "Shared",
+        "Short", "Single", "Static", "Step", "Stop", "String", "Structure", "Sub", "SyncLock", "Then", "Throw", "To",
+        "True", "Try", "TryCast", "TypeOf", "UInteger", "ULong", "UShort", "Using", "Variant", "Wend", "When", "While",
+        "Widening", "With", "WithEvents", "WriteOnly", "Xor", "Console",
+    ]);
+    result
 }
 
-fn m_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.keyword("comment", r"^\s*(%%.*)$");
-        result.bounded("string", "\"", "\"", false);
-        result.keyword("operator", r"\.[*/\\^']|[~]=|\\|:");
-        result.keyword("reference", r"@[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*");
-        add_keywords(&mut result, &["arguments", "enumeration", "events", "methods"]);
-        result.bounded("comment", "%\\{", "%\\}", true);
-        result.keyword("comment", "(%.*)$");
-        result.bounded("string", "\'", "\'", true);
-        result.keyword("boolean", "\\b(true|false)\\b");
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)\\b");
-        bulk_add(&mut result, "operator", &[
-            r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)", r"(\-=)",
-            r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(<<)", r"(>>)",
-            r"(\&\&)", r"(\|\|)", r"(!)\S",
-        ]);
-        add_keywords(&mut result, &[
-            "break", "case", "catch", "classdef", "continue", "else", "elseif", "end", "for", "function",
-            "global", "if", "otherwise", "parfor", "persistent", "return", "spmd", "switch", "try", "while",
-            "inf", "nan", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "single",
-            "double", "char", "string", "cell", "struct", "table", "datetime", "properties", "NaN", "max",
-            "min", "length", "sort", "sum", "prod", "mode", "median", "mean", "std", "pi", "randi", "randn",
-            "rand", "clf", "shg", "close", "path", "addpath", "rmpath", "cd", "grid", "on", "axis", "square",
-            "equal", "off", "hold", "help", "doc", "lookfor", "profile", "viewer", "clc", "diary", "ctrl-c", "who",
-            "whos", "clear", "load", "format", "short", "long", "bank",
-        ]);
-        bulk_add(&mut result, "function", &[
-            "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
-            "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
-        ]);
-        result
-    })
+fn matlab() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.keyword("comment", r"^\s*(%%.*)$");
+    result.bounded("string", "\"", "\"", false);
+    result.keyword("operator", r"\.[*/\\^']|[~]=|\\|:");
+    result.keyword("reference", r"@[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*");
+    add_keywords(&mut result, &["arguments", "enumeration", "events", "methods"]);
+    result.bounded("comment", "%\\{", "%\\}", true);
+    result.keyword("comment", "(%.*)$");
+    result.bounded("string", "\'", "\'", true);
+    result.keyword("boolean", "\\b(true|false)\\b");
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)\\b");
+    bulk_add(&mut result, "operator", &[
+        r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)", r"(\-=)",
+        r"(\*=)", r"(\\=)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(<<)", r"(>>)",
+        r"(\&\&)", r"(\|\|)", r"(!)\S",
+    ]);
+    add_keywords(&mut result, &[
+        "break", "case", "catch", "classdef", "continue", "else", "elseif", "end", "for", "function",
+        "global", "if", "otherwise", "parfor", "persistent", "return", "spmd", "switch", "try", "while",
+        "inf", "nan", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "single",
+        "double", "char", "string", "cell", "struct", "table", "datetime", "properties", "NaN", "max",
+        "min", "length", "sort", "sum", "prod", "mode", "median", "mean", "std", "pi", "randi", "randn",
+        "rand", "clf", "shg", "close", "path", "addpath", "rmpath", "cd", "grid", "on", "axis", "square",
+        "equal", "off", "hold", "help", "doc", "lookfor", "profile", "viewer", "clc", "diary", "ctrl-c", "who",
+        "whos", "clear", "load", "format", "short", "long", "bank",
+    ]);
+    bulk_add(&mut result, "function", &[
+        "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
+        "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
+    ]);
+    result
 }
 
-fn php_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.bounded("attribute", r"#\[", r"\]", false);
-        result.keyword("reference", r"\$[A-Za-z_]\w*");
-        result.keyword("operator", r"\?->|\?\?=?|<=>|===|!==|=>|::|\.\.=|\.\.\.|\*\*=?|\.=|<\?=");
-        add_keywords(&mut result, &["enum", "match", "fn", "readonly", "yield", "finally", "never", "mixed"]);
-        result.bounded("comment", r"/\*", r"\*/", false);
-        result.keyword("comment", "(//.*)$");
-        result.keyword("comment", "(#.*)$");
-        result.bounded_interp("string", "\"", "\"", r"(?:\{\$|\$\{)", r"\}", true);
-        result.bounded("string", "\'", "\'", true);
-        result.keyword("boolean", "\\b(true|false|TRUE|FALSE)\\b");
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)\\b");
-        bulk_add(&mut result, "function", &[
-            "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
-            "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
-        ]);
-        add_keywords(&mut result, &[
-            "__halt_compiler", "abstract", "and", "array", "as", "break", "callable", "case",
-            "catch", "class", "clone", "const", "continue", "declare", "default", "die", "do",
-            "echo", "else", "elseif", "empty", "enddeclare", "endfor", "endforeach", "endif", 
-            "endswitch", "endwhile", "eval", "exit", "extends", "final", "finally", "for", 
-            "foreach", "function", "global", "goto", "if", "implements", "include", "include_once",
-            "instanceof", "insteadof", "interface", "isset", "list", "namespace", "new", "or",
-            "print", "private", "protected", "public", "require", "require_once", "return", "static",
-            "switch", "throw", "trait", "try", "unset", "use", "var", "while", "xor",
-            "__CLASS__", "__DIR__", "__FILE__", "__FUNCTION__", "__LINE__", "__METHOD__",
-            "__NAMESPACE__", "__TRAIT__", "null",
-        ]);
-        result.keyword("keyword", r"<\?php");
-        result.keyword("keyword", r"\?>");
-        bulk_add(&mut result, "operator", &[
-            r"(->)", r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)",
-            r"(\-=)", r"(\*=)", r"(\\=)", r"(\?)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)",
-            r"(>)", r"(\$)", r"(<<)", r"(>>)", r"(\&\&)", r"(\|\|)", r"(!)\S", r"(\.)",
-        ]);
-        result
-    })
+fn php() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.bounded("attribute", r"#\[", r"\]", false);
+    result.keyword("reference", r"\$[A-Za-z_]\w*");
+    result.keyword("operator", r"\?->|\?\?=?|<=>|===|!==|=>|::|\.\.=|\.\.\.|\*\*=?|\.=|<\?=");
+    add_keywords(&mut result, &["enum", "match", "fn", "readonly", "yield", "finally", "never", "mixed"]);
+    result.bounded("comment", r"/\*", r"\*/", false);
+    result.keyword("comment", "(//.*)$");
+    result.keyword("comment", "(#.*)$");
+    result.bounded_interp("string", "\"", "\"", r"(?:\{\$|\$\{)", r"\}", true);
+    result.bounded("string", "\'", "\'", true);
+    result.keyword("boolean", "\\b(true|false|TRUE|FALSE)\\b");
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)\\b");
+    bulk_add(&mut result, "function", &[
+        "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
+        "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
+    ]);
+    add_keywords(&mut result, &[
+        "__halt_compiler", "abstract", "and", "array", "as", "break", "callable", "case",
+        "catch", "class", "clone", "const", "continue", "declare", "default", "die", "do",
+        "echo", "else", "elseif", "empty", "enddeclare", "endfor", "endforeach", "endif",
+        "endswitch", "endwhile", "eval", "exit", "extends", "final", "finally", "for",
+        "foreach", "function", "global", "goto", "if", "implements", "include", "include_once",
+        "instanceof", "insteadof", "interface", "isset", "list", "namespace", "new", "or",
+        "print", "private", "protected", "public", "require", "require_once", "return", "static",
+        "switch", "throw", "trait", "try", "unset", "use", "var", "while", "xor",
+        "__CLASS__", "__DIR__", "__FILE__", "__FUNCTION__", "__LINE__", "__METHOD__",
+        "__NAMESPACE__", "__TRAIT__", "null",
+    ]);
+    result.keyword("keyword", r"<\?php");
+    result.keyword("keyword", r"\?>");
+    bulk_add(&mut result, "operator", &[
+        r"(->)", r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)",
+        r"(\-=)", r"(\*=)", r"(\\=)", r"(\?)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)",
+        r"(>)", r"(\$)", r"(<<)", r"(>>)", r"(\&\&)", r"(\|\|)", r"(!)\S", r"(\.)",
+    ]);
+    result
 }
 
-fn scala_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.keyword("attribute", r"@[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*");
-        result.bounded_interp("string", r#"\b[fs]""""#, "\"\"\"", r"\$\{", r"\}", true);
-        result.keyword("operator", r"=>|<-|<:|>:|<%|\?=>|=>>|::");
-        add_keywords(&mut result, &["given", "using", "enum", "export", "extension", "opaque", "inline", "transparent", "end", "derives", "open", "then"]);
-        result.bounded("comment", r"/\*", r"\*/", false);
-        result.keyword("comment", "(//.*)$");
-        result.bounded_interp("string", "f\"", "\"", "\\$\\{", "\\}", true);
-        result.bounded_interp("string", "s\"", "\"", "\\$\\{", "\\}", true);
-        result.bounded("string", "\"\"\"", "\"\"\"", true);
-        result.bounded("string", "raw\"", "\"", true);
-        result.bounded("string", "\"", "\"", true);
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        bulk_add(&mut result, "character", &[r"'[^\\]'", "'\\\\.'"]);
-        result.keyword("boolean", "\\b(true|false)\\b");
-        bulk_add(&mut result, "operator", &[
-            r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)", r"(\-=)", r"(\*=)", r"(\\=)",
-            r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(<<)", r"(>>)", r"(\&\&)", r"(\|\|)", r"(!)\S",
-        ]);
-        add_keywords(&mut result, &[
-            "abstract", "case", "catch", "class", "def", "do", "else", "extends", "false", "final", "finally",
-            "for", "forSome", "if", "implicit", "import", "lazy", "macro", "match", "new", "null", "object",
-            "override", "package", "private", "protected", "return", "sealed", "super", "this", "throw", "trait",
-            "try", "true", "type", "val", "var", "while", "with", "yield", "Boolean", "Byte", "Char", "Double",
-            "Float", "Int", "Long", "Short", "String", "Unit", "Any", "AnyVal", "AnyRef", "Nothing", "Null",
-            "foreach", "map", "println", "to", "by",
-        ]);
-        bulk_add(&mut result, "function", &[
-            "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
-            "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
-        ]);
-        result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)\\b");
-        result
-    })
+fn scala() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.keyword("attribute", r"@[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*");
+    result.bounded_interp("string", r#"\b[fs]""""#, "\"\"\"", r"\$\{", r"\}", true);
+    result.keyword("operator", r"=>|<-|<:|>:|<%|\?=>|=>>|::");
+    add_keywords(&mut result, &["given", "using", "enum", "export", "extension", "opaque", "inline", "transparent", "end", "derives", "open", "then"]);
+    result.bounded("comment", r"/\*", r"\*/", false);
+    result.keyword("comment", "(//.*)$");
+    result.bounded_interp("string", "f\"", "\"", "\\$\\{", "\\}", true);
+    result.bounded_interp("string", "s\"", "\"", "\\$\\{", "\\}", true);
+    result.bounded("string", "\"\"\"", "\"\"\"", true);
+    result.bounded("string", "raw\"", "\"", true);
+    result.bounded("string", "\"", "\"", true);
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    bulk_add(&mut result, "character", &[r"'[^\\]'", "'\\\\.'"]);
+    result.keyword("boolean", "\\b(true|false)\\b");
+    bulk_add(&mut result, "operator", &[
+        r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)", r"(\-=)", r"(\*=)", r"(\\=)",
+        r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(<<)", r"(>>)", r"(\&\&)", r"(\|\|)", r"(!)\S",
+    ]);
+    add_keywords(&mut result, &[
+        "abstract", "case", "catch", "class", "def", "do", "else", "extends", "false", "final", "finally",
+        "for", "forSome", "if", "implicit", "import", "lazy", "macro", "match", "new", "null", "object",
+        "override", "package", "private", "protected", "return", "sealed", "super", "this", "throw", "trait",
+        "try", "true", "type", "val", "var", "while", "with", "yield", "Boolean", "Byte", "Char", "Double",
+        "Float", "Int", "Long", "Short", "String", "Unit", "Any", "AnyVal", "AnyRef", "Nothing", "Null",
+        "foreach", "map", "println", "to", "by",
+    ]);
+    bulk_add(&mut result, "function", &[
+        "\\.([a-z_][A-Za-z0-9_\\?!]*)\\s*",
+        "\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\(",
+    ]);
+    result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)\\b");
+    result
 }
 
-fn prolog_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.bounded("comment", r"/\*", r"\*/", false);
-        result.bounded("string", "'", "'", true);
-        result.bounded("string", "`", "`", true);
-        result.keyword("operator", r":-|\?-|-->|\\\+|=\.\.|=:=|=\\=|\\==|\\=|==|->|=<|\*\*");
-        result.keyword("reference", r"\b_\w*");
-        result.keyword("comment", "(\\%.*)$");
-        result.bounded("string", "\"", "\"", true);
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        result.keyword("boolean", "\\b(true|false)\\b");
-        result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)\\b");
-        add_keywords_no_boundary(&mut result, &[",", r"\.", ";", "!"]);
-        add_keywords(&mut result, &[
-            "is", "not", "fail", "repeat", "call", "cut",
-            "assert", "asserta", "assertz", "retract", "abolish", "dynamic", "consult", "listing", "op",
-            "assertions", "clauses", "predicate", "query", "rule", "fact", "variable", "atom", "number",
-            "list", "compound", "ground", "callable", "atom", "number", "integer", "float", "variable",
-            "list", "compound",
-        ]);
-        bulk_add(&mut result, "operator", &[
-            r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(<)", r"(>)",
-        ]);
-        bulk_add(&mut result, "function", &["\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\("]);
-        result
-    })
+fn prolog() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.bounded("comment", r"/\*", r"\*/", false);
+    result.bounded("string", "'", "'", true);
+    result.bounded("string", "`", "`", true);
+    result.keyword("operator", r":-|\?-|-->|\\\+|=\.\.|=:=|=\\=|\\==|\\=|==|->|=<|\*\*");
+    result.keyword("reference", r"\b_\w*");
+    result.keyword("comment", "(\\%.*)$");
+    result.bounded("string", "\"", "\"", true);
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    result.keyword("boolean", "\\b(true|false)\\b");
+    result.keyword("struct", "\\b([A-Z][A-Za-z0-9_]*)\\b");
+    add_keywords_no_boundary(&mut result, &[",", r"\.", ";", "!"]);
+    add_keywords(&mut result, &[
+        "is", "not", "fail", "repeat", "call", "cut",
+        "assert", "asserta", "assertz", "retract", "abolish", "dynamic", "consult", "listing", "op",
+        "assertions", "clauses", "predicate", "query", "rule", "fact", "variable", "atom", "number",
+        "list", "compound", "ground", "callable", "atom", "number", "integer", "float", "variable",
+        "list", "compound",
+    ]);
+    bulk_add(&mut result, "operator", &[
+        r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(<)", r"(>)",
+    ]);
+    bulk_add(&mut result, "function", &["\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\("]);
+    result
 }
 
-fn haskell_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.bounded("attribute", r"\{-#", r"#-\}", false);
-        result.keyword("operator", r"::|=>|\+\+|!!|>>=|>>|=<<|<\$>|<\*>|<\$|\$!");
-        result.keyword("namespace", r"\b([A-Z]\w*(?:\.[A-Z]\w*)*)\.");
-        add_keywords(&mut result, &["forall", "family", "pattern", "role", "stock", "anyclass", "via", "mdo", "rec"]);
-        result.keyword("comment", "(\\-\\-.*)$");
-        result.bounded("comment", "\\{-", "-\\}", true);
-        result.bounded("string", "\"", "\"", true);
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        result.keyword("boolean", "\\b(True|False)\\b");
-        bulk_add(&mut result, "character", &[r"'[^\\]'", "'\\\\.'"]);
-        bulk_add(&mut result, "operator", &[
-            "->", "\\$", "`.*`", "<-", "<", ">", "&&", "\\|\\|", "\\\\", "\\:",
-            "=", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)",
-            r"(\-=)", r"(\*=)", r"(/=)", "!", "\\.", "\\|", r"(==)", r"(!=)", r"(>=)",
-            r"(<=)", "_", r"(<<)", r"(>>)", r"(!)\S", "\\band\\b", "\\bor\\b", "\\bnot\\b",
-        ]);
-        add_keywords(&mut result, &[
-            "module", "import", "as", "qualified", "hiding", "do", "case", "of", "let", "in", "if", "then", "else",
-            "data", "type", "newtype", "deriving", "class", "instance", "where", "foreign", "export", "ccall",
-            "stdcall", "capi", "prim", "safe", "unsafe", "otherwise", "head", "tail", "last", "init", "null",
-            "length", "return", "map", "filter", "foldl", "foldr", "zip", "zipWith", "take", "drop", "reverse",
-            "concat", "concatMap", "maximum", "minimum", "elem", "notElem", "sum", "array", "product", "scanl",
-            "scanr", "replicate", "cycle", "repeat", "iterate", "fst", "snd", "id", "Maybe", "Either", "Bool",
-            "Char", "String", "putStrLn", "getLine", "Just", "Nothing", "for", "Int", "Integer", "Float",
-            "Double", "Ordering", "IO", "Functor", "Applicative", "Monad",
-        ]);
-        result.keyword("function", "^[a-z][a-zA-Z0-9]*");
-        result
-    })
+fn haskell() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.bounded("attribute", r"\{-#", r"#-\}", false);
+    result.keyword("operator", r"::|=>|\+\+|!!|>>=|>>|=<<|<\$>|<\*>|<\$|\$!");
+    result.keyword("namespace", r"\b([A-Z]\w*(?:\.[A-Z]\w*)*)\.");
+    add_keywords(&mut result, &["forall", "family", "pattern", "role", "stock", "anyclass", "via", "mdo", "rec"]);
+    result.keyword("comment", "(\\-\\-.*)$");
+    result.bounded("comment", "\\{-", "-\\}", true);
+    result.bounded("string", "\"", "\"", true);
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    result.keyword("boolean", "\\b(True|False)\\b");
+    bulk_add(&mut result, "character", &[r"'[^\\]'", "'\\\\.'"]);
+    bulk_add(&mut result, "operator", &[
+        "->", "\\$", "`.*`", "<-", "<", ">", "&&", "\\|\\|", "\\\\", "\\:",
+        "=", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)",
+        r"(\-=)", r"(\*=)", r"(/=)", "!", "\\.", "\\|", r"(==)", r"(!=)", r"(>=)",
+        r"(<=)", "_", r"(<<)", r"(>>)", r"(!)\S", "\\band\\b", "\\bor\\b", "\\bnot\\b",
+    ]);
+    add_keywords(&mut result, &[
+        "module", "import", "as", "qualified", "hiding", "do", "case", "of", "let", "in", "if", "then", "else",
+        "data", "type", "newtype", "deriving", "class", "instance", "where", "foreign", "export", "ccall",
+        "stdcall", "capi", "prim", "safe", "unsafe", "otherwise", "head", "tail", "last", "init", "null",
+        "length", "return", "map", "filter", "foldl", "foldr", "zip", "zipWith", "take", "drop", "reverse",
+        "concat", "concatMap", "maximum", "minimum", "elem", "notElem", "sum", "array", "product", "scanl",
+        "scanr", "replicate", "cycle", "repeat", "iterate", "fst", "snd", "id", "Maybe", "Either", "Bool",
+        "Char", "String", "putStrLn", "getLine", "Just", "Nothing", "for", "Int", "Integer", "Float",
+        "Double", "Ordering", "IO", "Functor", "Applicative", "Monad",
+    ]);
+    result.keyword("function", "^[a-z][a-zA-Z0-9]*");
+    result
 }
 
-fn css_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        css_rules(&mut result);
-        result
-    })
+fn css() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    css_rules(&mut result);
+    result
 }
 
 fn css_rules(result: &mut Highlighter) {
@@ -1084,7 +1025,7 @@ fn css_rules(result: &mut Highlighter) {
         "html", "i", "iframe", "img", "input", "ins", "kbd", "label", "legend", "li", "link", "main", "map",
         "mark", "meta", "meter", "nav", "noscript", "object", "ol", "optgroup", "option", "output", "p",
         "param", "picture", "pre", "progress", "q", "rb", "rp", "rt", "rtc", "ruby", "s", "samp", "script",
-        "section", "select", "slot", "small", "source", "span", "strong", "style", "sub", "summary", "sup", 
+        "section", "select", "slot", "small", "source", "span", "strong", "style", "sub", "summary", "sup",
         "table", "tbody", "td", "template", "textarea", "tfoot", "th", "thead", "time", "title", "tr", "track",
         "u", "ul", "var", "video", "wbr", "svg",
     ]);
@@ -1094,7 +1035,7 @@ fn css_rules(result: &mut Highlighter) {
         "border-bottom", "border", "content", "display", "height", "width", "margin-top", "margin-bottom",
         "margin-left", "margin-right", "margin", "pointer-events", "position", "top", "transform-origin",
         "-moz-appearance", "-webkit-appearance", "cursor", "flex-grow", "flex-shrink", "font-size",
-        "max-height", "max-width", "min-height", "min-width", "outline", "vertical-align", "background-color", 
+        "max-height", "max-width", "min-height", "min-width", "outline", "vertical-align", "background-color",
         "background-image", "background-position", "background-repeat", "background-size", "background",
         "animation", "border-(?:left|right|top|bottom)-color", "border-(?:left|right|top|bottom)-radius",
         "border-(?:left|right|top|bottom)-width", "border-(?:left|right|top|bottom)-style", "align-items",
@@ -1105,200 +1046,176 @@ fn css_rules(result: &mut Highlighter) {
         "clear", "float", "overflow", "!important", "text-transform", "clip", "visibility", "border-color",
         "opacity", "flex-wrap", "border-(?:top|bottom)-(?:left|right)-radius", "z-index", "word-break", "letter-spacing",
         "text-transform", "resize", "flex-direction", "order", "border-style", "border-width", "text-overflow",
-        "flex-basis", "-ms-overflow-y", "-ms-overflow-x", "transition-duration", "transition-property", 
+        "flex-basis", "-ms-overflow-y", "-ms-overflow-x", "transition-duration", "transition-property",
         "transition-timing-function", "(flex)[^-]", "-webkit-text-decoration-style", "-apple-system", "sans-serif",
         "left", "right", "bottom", "top", "font", "tab-size", "text-shadow",
     ]);
 }
 
-fn html_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.bounded("comment", "<!--", "-->", false);
-        markup_attribute_strings(&mut result);
-        result.keyword("string", r#"=\s*([^\s"'=<>`]+)"#);
-        result.keyword("keyword", r"(?i)</?([A-Za-z][\w:.-]*)|<!([A-Za-z][\w-]*)");
-        result.keyword("attribute", r"\b([A-Za-z_:][\w:.-]*)\s*=");
-        result.keyword("attribute", r"(?i)\s+(allowfullscreen|async|autofocus|autoplay|checked|controls|default|defer|disabled|hidden|inert|ismap|loop|multiple|muted|nomodule|novalidate|open|playsinline|readonly|required|reversed|selected)\b");
-        result.keyword("reference", r"&(?:#[0-9]+|#[xX][\da-fA-F]+|[A-Za-z][A-Za-z0-9]+);");
-        result.keyword("operator", "=");
-        result.keyword("tag", r"</|/>|<!|[<>]");
-        result
-    })
+fn html() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.bounded("comment", "<!--", "-->", false);
+    markup_attribute_strings(&mut result);
+    result.keyword("string", r#"=\s*([^\s"'=<>`]+)"#);
+    result.keyword("keyword", r"(?i)</?([A-Za-z][\w:.-]*)|<!([A-Za-z][\w-]*)");
+    result.keyword("attribute", r"\b([A-Za-z_:][\w:.-]*)\s*=");
+    result.keyword("attribute", r"(?i)\s+(allowfullscreen|async|autofocus|autoplay|checked|controls|default|defer|disabled|hidden|inert|ismap|loop|multiple|muted|nomodule|novalidate|open|playsinline|readonly|required|reversed|selected)\b");
+    result.keyword("reference", r"&(?:#[0-9]+|#[xX][\da-fA-F]+|[A-Za-z][A-Za-z0-9]+);");
+    result.keyword("operator", "=");
+    result.keyword("tag", r"</|/>|<!|[<>]");
+    result
 }
 
-fn markdown_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.keyword("heading", r"^ {0,3}(?:#{1,6}(?:[ \t].*)?|=+\s*)$");
-        result.keyword("linebreak", r"^\s*(?:-{3,}|\*{3,}|_{3,})\s*$");
-        result.keyword("list", r"^\s*((?:[-+*]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?)[^\s]");
-        result.bounded("block", r"^ {0,3}~{3,}.*$", r"^ {0,3}~{3,}\s*$", false);
-        result.bounded("bold", "__", "__", true);
-        result.bounded("comment", "<!--", "-->", false);
-        result.keyword("quote", r"^ {0,3}(>.*)$");
-        result.bounded("bold", "\\*\\*", "\\*\\*", true);
-        result.bounded("italic", "\\*", "\\*", true);
-        result.bounded("strikethrough", "~~", "~~", true);
-        result.bounded("image", "!\\[", "\\]", true);
-        result.bounded("link", "\\[", "\\]", true);
-        result.bounded("math", "\\$\\$", "\\$\\$", false);
-        result.bounded("math", "\\$", "\\$", false);
-        result.bounded("block", "```", "```", false);
-        result.bounded("block", "`", "`", true);
-        result.keyword("link", r"\b(?:https?://|www\.)\S+\b");
-        result
-    })
+fn markdown() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.keyword("heading", r"^ {0,3}(?:#{1,6}(?:[ \t].*)?|=+\s*)$");
+    result.keyword("linebreak", r"^\s*(?:-{3,}|\*{3,}|_{3,})\s*$");
+    result.keyword("list", r"^\s*((?:[-+*]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?)[^\s]");
+    result.bounded("block", r"^ {0,3}~{3,}.*$", r"^ {0,3}~{3,}\s*$", false);
+    result.bounded("bold", "__", "__", true);
+    result.bounded("comment", "<!--", "-->", false);
+    result.keyword("quote", r"^ {0,3}(>.*)$");
+    result.bounded("bold", "\\*\\*", "\\*\\*", true);
+    result.bounded("italic", "\\*", "\\*", true);
+    result.bounded("strikethrough", "~~", "~~", true);
+    result.bounded("image", "!\\[", "\\]", true);
+    result.bounded("link", "\\[", "\\]", true);
+    result.bounded("math", "\\$\\$", "\\$\\$", false);
+    result.bounded("math", "\\$", "\\$", false);
+    result.bounded("block", "```", "```", false);
+    result.bounded("block", "`", "`", true);
+    result.keyword("link", r"\b(?:https?://|www\.)\S+\b");
+    result
 }
 
-fn toml_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.bounded("string", "\"\"\"", "\"\"\"", true);
-        result.bounded("string", "'''", "'''", false);
-        result.keyword("key", r"(?:^|[{,])\s*([A-Za-z0-9_-]+(?:\s*\.\s*[A-Za-z0-9_-]+)*)\s*=");
-        result.keyword("operator", r"=");
-        result.keyword("digit", r"\b\d{4}-\d{2}-\d{2}(?:(?:[Tt ]\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})?)?\b|\b\d{2}:\d{2}:\d{2}(?:\.\d+)?\b");
-        result.keyword("digit", r"\b0(?:x[\da-fA-F_]+|o[0-7_]+|b[01_]+)\b");
-        result.bounded("string", "\"", "\"", true);
-        result.bounded("string", "\'", "\'", true);
-        result.keyword("comment", "(#.*)$");
-        result.keyword("boolean", "\\b(true|false)\\b");
-        result.keyword("table", r"^(\[.*\])");
-        bulk_add(&mut result, "digit", &[
-            r"(?:=|\[|,)\s*(0x[a-fA-F]+)",
-            r"(?:=|\[|,)\s*(0o[0-7]+)",
-            r"(?:=|\[|,)\s*(0b[0-1]+)",
-            r"(?:=|\[|,)\s*((?:\+|-)?[0-9]+(?:\.[0-9]+)?(?:e|E)(?:\+|-)?[0-9]+)",
-            r"(?:=|\[|,)\s*((?:\+|-)?[0-9_]+(?:\.[0-9]+)?)",
-        ]);
-        add_keywords(&mut result, &["inf", "nan"]);
-        result
-    })
+fn toml() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.bounded("string", "\"\"\"", "\"\"\"", true);
+    result.bounded("string", "'''", "'''", false);
+    result.keyword("key", r"(?:^|[{,])\s*([A-Za-z0-9_-]+(?:\s*\.\s*[A-Za-z0-9_-]+)*)\s*=");
+    result.keyword("operator", r"=");
+    result.keyword("digit", r"\b\d{4}-\d{2}-\d{2}(?:(?:[Tt ]\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})?)?\b|\b\d{2}:\d{2}:\d{2}(?:\.\d+)?\b");
+    result.keyword("digit", r"\b0(?:x[\da-fA-F_]+|o[0-7_]+|b[01_]+)\b");
+    result.bounded("string", "\"", "\"", true);
+    result.bounded("string", "\'", "\'", true);
+    result.keyword("comment", "(#.*)$");
+    result.keyword("boolean", "\\b(true|false)\\b");
+    result.keyword("table", r"^(\[.*\])");
+    bulk_add(&mut result, "digit", &[
+        r"(?:=|\[|,)\s*(0x[a-fA-F]+)",
+        r"(?:=|\[|,)\s*(0o[0-7]+)",
+        r"(?:=|\[|,)\s*(0b[0-1]+)",
+        r"(?:=|\[|,)\s*((?:\+|-)?[0-9]+(?:\.[0-9]+)?(?:e|E)(?:\+|-)?[0-9]+)",
+        r"(?:=|\[|,)\s*((?:\+|-)?[0-9_]+(?:\.[0-9]+)?)",
+    ]);
+    add_keywords(&mut result, &["inf", "nan"]);
+    result
 }
 
-fn yaml_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.keyword("tag", r"(?:^|\s)(![!A-Za-z][\w!:/.-]*)");
-        result.keyword("reference", r"(?:^|\s)([&*][\w.-]+)");
-        result.keyword("operator", r"^(?:---|\.\.\.)\s*$|^\s*(-)\s|:\s*([|>](?:[+-][1-9]?|[1-9][+-]?)?)\s*(?:#.*)?$");
-        result.keyword("key", r"(?:^|[-{,])\s*([\w.-]+(?:[ \t]+[\w.-]+)*)\s*:(?:\s|$)");
-        result.keyword("boolean", r"(?i)\b(?:true|false)\b");
-        result.keyword("digit", r"\b(?:0x[\da-fA-F]+|0o[0-7]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b");
-        result.bounded("string", "\"", "\"", true);
-        result.bounded("string", "\'", "\'", true);
-        result.keyword("comment", "(#.*)$");
-        result.keyword("key", r"^\s*[ \.a-zA-Z_-]+:");
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        result.keyword("tag", "!!(?:bool|int|float|str|timestamp|null|binary)");
-        add_keywords(&mut result, &["No", "Yes", "no", "yes", "true", "false", "null"]);
-        result
-    })
+fn yaml() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.keyword("tag", r"(?:^|\s)(![!A-Za-z][\w!:/.-]*)");
+    result.keyword("reference", r"(?:^|\s)([&*][\w.-]+)");
+    result.keyword("operator", r"^(?:---|\.\.\.)\s*$|^\s*(-)\s|:\s*([|>](?:[+-][1-9]?|[1-9][+-]?)?)\s*(?:#.*)?$");
+    result.keyword("key", r"(?:^|[-{,])\s*([\w.-]+(?:[ \t]+[\w.-]+)*)\s*:(?:\s|$)");
+    result.keyword("boolean", r"(?i)\b(?:true|false)\b");
+    result.keyword("digit", r"\b(?:0x[\da-fA-F]+|0o[0-7]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b");
+    result.bounded("string", "\"", "\"", true);
+    result.bounded("string", "\'", "\'", true);
+    result.keyword("comment", "(#.*)$");
+    result.keyword("key", r"^\s*[ \.a-zA-Z_-]+:");
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    result.keyword("tag", "!!(?:bool|int|float|str|timestamp|null|binary)");
+    add_keywords(&mut result, &["No", "Yes", "no", "yes", "true", "false", "null"]);
+    result
 }
 
-fn csv_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.bounded("string", "\"", "\"", false);
-        result.keyword("keyword", ",");
-        result
-    })
+fn csv() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.bounded("string", "\"", "\"", false);
+    result.keyword("keyword", ",");
+    result
 }
 
-fn shell_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        for delimiter in ["EOF", "EOT", "END"] {
-            result.bounded(
-                "string",
-                &format!(r#"(<<-?\s*(?:{delimiter}|"{delimiter}"|'{delimiter}'))\s*$"#),
-                &format!(r"^\t*{delimiter}$"),
-                false,
-            );
-        }
-        result.keyword("reference", r"\$(?:\{[^{}]+\}|[A-Za-z_]\w*|[0-9@*#?$!_-])");
-        result.keyword("operator", r"<<<|<<-?|\|&|&>>?|;;|;&|;;&|\[\[|\]\]|\|");
-        result.keyword("attribute", r"(?:^|\s)(--[A-Za-z][\w-]*|-[A-Za-z]+)\b");
-        result.bounded("string", "`", "`", true);
-        result.bounded_interp("string", "\"", "\"", "\\$\\(", "\\)", true);
-        result.bounded("string", "\'", "\'", true);
-        result.keyword("comment", "(#.*)$");
-        result.keyword("boolean", "\\b(true|false)\\b");
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        bulk_add(&mut result, "operator", &[
-            r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)", r"(\-=)", r"(\*=)",
-            r"(\\=)", r"(\{)", r"(\})", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(\$)", r"(\.\.)",
-            r"(<<)", r"(>>)", r"(\&\&)", r"(\|\|)", r"(!)\S", r"(\.)", r"(&)",
-        ]);
-        add_keywords(&mut result, &[
-            "if", "then", "else", "elif", "fi", "case", "esac", "for", "while", "until", "do", "done",
-            "in", "function", "select", "continue", "break", "return", "exit", "source", "declare", "readonly",
-            "local", "export", "ls", "cd", "pwd", "cp", "mv", "rm", "mkdir", "rmdir", "touch", "chmod",
-            "chown", "grep", "awk", "sed", "cat", "head", "tail", "sort", "uniq", "wc", "cut", "paste",
-            "find", "tar", "gzip", "gunzip", "zip", "unzip", "ssh", "scp", "rsync", "curl", "wget", "ping",
-            "traceroute", "netstat", "ps", "kill", "top", "df", "du", "date", "cal", "history", "alias",
-            "source", "source", "exec", "exit", "help", "man", "info", "echo", "fgrep", "apropos", 
-            "whoami", "python", "bg", "fg", "sleep", "jobs", "read", "trap", "clear", "sh", "bash",
-        ]);
-        bulk_add(&mut result, "function", &["\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\("]);
-        result
-    })
+fn bash() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    for delimiter in ["EOF", "EOT", "END"] {
+        result.bounded(
+            "string",
+            &format!(r#"(<<-?\s*(?:{delimiter}|"{delimiter}"|'{delimiter}'))\s*$"#),
+            &format!(r"^\t*{delimiter}$"),
+            false,
+        );
+    }
+    result.keyword("reference", r"\$(?:\{[^{}]+\}|[A-Za-z_]\w*|[0-9@*#?$!_-])");
+    result.keyword("operator", r"<<<|<<-?|\|&|&>>?|;;|;&|;;&|\[\[|\]\]|\|");
+    result.keyword("attribute", r"(?:^|\s)(--[A-Za-z][\w-]*|-[A-Za-z]+)\b");
+    result.bounded("string", "`", "`", true);
+    result.bounded_interp("string", "\"", "\"", "\\$\\(", "\\)", true);
+    result.bounded("string", "\'", "\'", true);
+    result.keyword("comment", "(#.*)$");
+    result.keyword("boolean", "\\b(true|false)\\b");
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    bulk_add(&mut result, "operator", &[
+        r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)", r"(\-=)", r"(\*=)",
+        r"(\\=)", r"(\{)", r"(\})", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)", r"(\$)", r"(\.\.)",
+        r"(<<)", r"(>>)", r"(\&\&)", r"(\|\|)", r"(!)\S", r"(\.)", r"(&)",
+    ]);
+    add_keywords(&mut result, &[
+        "if", "then", "else", "elif", "fi", "case", "esac", "for", "while", "until", "do", "done",
+        "in", "function", "select", "continue", "break", "return", "exit", "source", "declare", "readonly",
+        "local", "export", "ls", "cd", "pwd", "cp", "mv", "rm", "mkdir", "rmdir", "touch", "chmod",
+        "chown", "grep", "awk", "sed", "cat", "head", "tail", "sort", "uniq", "wc", "cut", "paste",
+        "find", "tar", "gzip", "gunzip", "zip", "unzip", "ssh", "scp", "rsync", "curl", "wget", "ping",
+        "traceroute", "netstat", "ps", "kill", "top", "df", "du", "date", "cal", "history", "alias",
+        "source", "source", "exec", "exit", "help", "man", "info", "echo", "fgrep", "apropos",
+        "whoami", "python", "bg", "fg", "sleep", "jobs", "read", "trap", "clear", "sh", "bash",
+    ]);
+    bulk_add(&mut result, "function", &["\\b([a-z_][A-Za-z0-9_\\?!]*)\\s*\\("]);
+    result
 }
 
-fn sql_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.bounded("comment", r"/\*", r"\*/", false);
-        result.bounded("string", r"\$\$", r"\$\$", false);
-        result.bounded("string", "`", "`", false);
-        result.keyword("boolean", r"(?i)\b(?:true|false)\b");
-        result.keyword("reference", r"\$[1-9]\d*|(?:^|[^:])(:[A-Za-z_]\w*)");
-        result.keyword("operator", r"->>?|#>>?|::|<=|>=|<>|!=|\|\|?|\^");
-        result.keyword("function", r"(?i)\b(count|sum|avg|min|max|coalesce|nullif|row_number|rank|dense_rank|lag|lead|cast|substring|concat)\s*\(");
-        result.keyword("keyword", r"(?i)\b(?:with|recursive|returning|over|partition|window|offset|fetch|rows|range|filter|having|merge|using|conflict|materialized|lateral|intersect|except|cross|begin|commit|rollback|transaction|explain|integer|bigint|numeric|text|boolean|timestamp|jsonb)\b");
-        result.keyword("comment", "(--.*)$");
-        result.bounded("string", "\"", "\"", true);
-        result.bounded("string", "\'", "\'", true);
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        bulk_add(&mut result, "operator", &[
-            r"\+", "-", r"\*", "/", "%", "=", "<>", "!=", "<", ">", "<=", ">=", "&", "|", "^",
-            "~", "||", "=",
-        ]);
-        add_keywords_case_indep(&mut result, &[
-            "ADD", "ALL", "ALTER", "AND", "AS", "ASC", "BETWEEN", "BY", "CASE", "CHECK",
-            "COLUMN", "CONSTRAINT", "CREATE", "DATABASE", "DEFAULT", "DELETE", "DESC",
-            "DISTINCT", "DROP", "ELSE", "END", "EXISTS", "FOREIGN", "FROM", "FULL", "GROUP",
-            "HAVING", "IN", "INDEX", "INNER", "INSERT", "INTO", "IS", "JOIN", "LEFT", "LIKE",
-            "LIMIT", "NOT", "NULL", "ON", "OR", "ORDER", "OUTER", "PRIMARY", "REFERENCES",
-            "RIGHT", "SELECT", "SET", "TABLE", "TOP", "TRUNCATE", "UNION", "UNIQUE", "UPDATE",
-            "VALUES", "VIEW", "WHERE", "SHOW", "USE", "VARCHAR"
-        ]);
-        result
-    })
+fn sql() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.bounded("comment", r"/\*", r"\*/", false);
+    result.bounded("string", r"\$\$", r"\$\$", false);
+    result.bounded("string", "`", "`", false);
+    result.keyword("boolean", r"(?i)\b(?:true|false)\b");
+    result.keyword("reference", r"\$[1-9]\d*|(?:^|[^:])(:[A-Za-z_]\w*)");
+    result.keyword("operator", r"->>?|#>>?|::|<=|>=|<>|!=|\|\|?|\^");
+    result.keyword("function", r"(?i)\b(count|sum|avg|min|max|coalesce|nullif|row_number|rank|dense_rank|lag|lead|cast|substring|concat)\s*\(");
+    result.keyword("keyword", r"(?i)\b(?:with|recursive|returning|over|partition|window|offset|fetch|rows|range|filter|having|merge|using|conflict|materialized|lateral|intersect|except|cross|begin|commit|rollback|transaction|explain|integer|bigint|numeric|text|boolean|timestamp|jsonb)\b");
+    result.keyword("comment", "(--.*)$");
+    result.bounded("string", "\"", "\"", true);
+    result.bounded("string", "\'", "\'", true);
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    bulk_add(&mut result, "operator", &[
+        r"\+", "-", r"\*", "/", "%", "=", "<>", "!=", "<", ">", "<=", ">=", "&", "|", "^",
+        "~", "||", "=",
+    ]);
+    add_keywords_case_indep(&mut result, &[
+        "ADD", "ALL", "ALTER", "AND", "AS", "ASC", "BETWEEN", "BY", "CASE", "CHECK",
+        "COLUMN", "CONSTRAINT", "CREATE", "DATABASE", "DEFAULT", "DELETE", "DESC",
+        "DISTINCT", "DROP", "ELSE", "END", "EXISTS", "FOREIGN", "FROM", "FULL", "GROUP",
+        "HAVING", "IN", "INDEX", "INNER", "INSERT", "INTO", "IS", "JOIN", "LEFT", "LIKE",
+        "LIMIT", "NOT", "NULL", "ON", "OR", "ORDER", "OUTER", "PRIMARY", "REFERENCES",
+        "RIGHT", "SELECT", "SET", "TABLE", "TOP", "TRUNCATE", "UNION", "UNIQUE", "UPDATE",
+        "VALUES", "VIEW", "WHERE", "SHOW", "USE", "VARCHAR"
+    ]);
+    result
 }
 
-fn xml_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.bounded("comment", "<!--", "-->", false);
-        result.bounded("string", r"<!\[CDATA\[", r"\]\]>", false);
-        result.bounded("attribute", r"<\?", r"\?>", false);
-        result.keyword("tag", r"</?[A-Za-z_][\w:.-]*|<![A-Z]+|/>|[<>]");
-        result.keyword("attribute", r"([A-Za-z_:][\w:.-]*)\s*=");
-        markup_attribute_strings(&mut result);
-        result.keyword("reference", r"&(?:#[0-9]+|#x[\da-fA-F]+|[A-Za-z_:][\w:.-]*);");
-        result.keyword("operator", "=");
-        result
-    })
+fn xml() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.bounded("comment", "<!--", "-->", false);
+    result.bounded("string", r"<!\[CDATA\[", r"\]\]>", false);
+    result.bounded("attribute", r"<\?", r"\?>", false);
+    result.keyword("tag", r"</?[A-Za-z_][\w:.-]*|<![A-Z]+|/>|[<>]");
+    result.keyword("attribute", r"([A-Za-z_:][\w:.-]*)\s*=");
+    markup_attribute_strings(&mut result);
+    result.keyword("reference", r"&(?:#[0-9]+|#x[\da-fA-F]+|[A-Za-z_:][\w:.-]*);");
+    result.keyword("operator", "=");
+    result
 }
 
 fn markup_attribute_strings(h: &mut Highlighter) {
@@ -1306,79 +1223,70 @@ fn markup_attribute_strings(h: &mut Highlighter) {
     h.bounded("string", r"=\s*(')", "'", false);
 }
 
-fn nushell_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.bounded_interp("string", r#"\$""#, "\"", r"\(", r"\)", true);
-        result.keyword("reference", r"\$[A-Za-z_]\w*(?:\.[\w-]+)*");
-        result.keyword("boolean", r"\b(?:true|false)\b");
-        result.keyword("digit", r"\b\d+(?:\.\d+)?(?:ns|us|ms|sec|min|hr|day|wk|[kKmMgGtT]i?[bB]|[bB])\b");
-        result.keyword("operator", r"\.\.<|\.\.=|=~|!~|\+\+|\*\*");
-        add_keywords(&mut result, &["const", "module", "extern", "hide", "overlay", "match", "loop", "while", "break", "continue", "return", "export-env", "let-env", "nothing"]);
-        result.bounded("string", "\"", "\"", true);
-        result.bounded("string", "'", "'", true);
-        result.keyword("comment", "(#.*)$");
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        bulk_add(&mut result, "operator", &[
-            r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)",
-            r"(\-=)", r"(\*=)", r"(\\=)", r"(\{)", r"(\})", r"(==)", r"(!=)", r"(>=)",
-            r"(<=)", r"(<)", r"(>)", r"(\$)", r"(\.\.)", r"(<<)", r"(>>)", r"(\&\&)", 
-            r"(\|\|)", r"(!)\S", r"(\.)", r"(&)", r"(\|)"
-        ]);
-        add_keywords(&mut result, &[
-            "alias", "append", "build-string", "cd", "config", "cp", "debug", "def", "do",
-            "each", "echo", "else", "empty?", "enter", "every", "exit", "export", "filter",
-            "first", "flatten", "for", "format", "from", "get", "group-by", "help", "history",
-            "if", "insert", "keep", "last", "let", "ls", "math", "merge", "metadata", "move",
-            "mut", "open", "parse", "pivot", "plugin", "post", "pre", "prune", "reduce", "reject",
-            "rename", "rm", "save", "select", "skip", "sort-by", "source", "split", "str", "table",
-            "to", "touch", "uniq", "update", "url", "use", "where", "with-env", "drop", "complete",
-            "load-env", "exec", "mkdir", "du", "glob", "mktemp", "mv", "ps", "run-external", "start",
-            "sys", "uname", "watch", "which", "nu-check", "nu-highlight", "print", "decode", "char",
-            "encode", "detect", "url", "dexit", "shells", "random", "gstat", "ansi", "input",
-            "keybindings", "kill", "sleep", "term", "ulimit", "whoami", "is-terminal", "clear", "path",
-            "http", "query", "port", "tutor", "math", "polars", "hash", "cal", "generate", "seq",
-            "columns", "collect", "compact", "flatten", "group", "headers", "transpose", "enumerate",
-            "catch", "try", "find", "upsert", "string", "pattern", "fill",
-        ]);
-        result
-    })
+fn nushell() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.bounded_interp("string", r#"\$""#, "\"", r"\(", r"\)", true);
+    result.keyword("reference", r"\$[A-Za-z_]\w*(?:\.[\w-]+)*");
+    result.keyword("boolean", r"\b(?:true|false)\b");
+    result.keyword("digit", r"\b\d+(?:\.\d+)?(?:ns|us|ms|sec|min|hr|day|wk|[kKmMgGtT]i?[bB]|[bB])\b");
+    result.keyword("operator", r"\.\.<|\.\.=|=~|!~|\+\+|\*\*");
+    add_keywords(&mut result, &["const", "module", "extern", "hide", "overlay", "match", "loop", "while", "break", "continue", "return", "export-env", "let-env", "nothing"]);
+    result.bounded("string", "\"", "\"", true);
+    result.bounded("string", "'", "'", true);
+    result.keyword("comment", "(#.*)$");
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    bulk_add(&mut result, "operator", &[
+        r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(%)", r"(\+=)",
+        r"(\-=)", r"(\*=)", r"(\\=)", r"(\{)", r"(\})", r"(==)", r"(!=)", r"(>=)",
+        r"(<=)", r"(<)", r"(>)", r"(\$)", r"(\.\.)", r"(<<)", r"(>>)", r"(\&\&)",
+        r"(\|\|)", r"(!)\S", r"(\.)", r"(&)", r"(\|)"
+    ]);
+    add_keywords(&mut result, &[
+        "alias", "append", "build-string", "cd", "config", "cp", "debug", "def", "do",
+        "each", "echo", "else", "empty?", "enter", "every", "exit", "export", "filter",
+        "first", "flatten", "for", "format", "from", "get", "group-by", "help", "history",
+        "if", "insert", "keep", "last", "let", "ls", "math", "merge", "metadata", "move",
+        "mut", "open", "parse", "pivot", "plugin", "post", "pre", "prune", "reduce", "reject",
+        "rename", "rm", "save", "select", "skip", "sort-by", "source", "split", "str", "table",
+        "to", "touch", "uniq", "update", "url", "use", "where", "with-env", "drop", "complete",
+        "load-env", "exec", "mkdir", "du", "glob", "mktemp", "mv", "ps", "run-external", "start",
+        "sys", "uname", "watch", "which", "nu-check", "nu-highlight", "print", "decode", "char",
+        "encode", "detect", "url", "dexit", "shells", "random", "gstat", "ansi", "input",
+        "keybindings", "kill", "sleep", "term", "ulimit", "whoami", "is-terminal", "clear", "path",
+        "http", "query", "port", "tutor", "math", "polars", "hash", "cal", "generate", "seq",
+        "columns", "collect", "compact", "flatten", "group", "headers", "transpose", "enumerate",
+        "catch", "try", "find", "upsert", "string", "pattern", "fill",
+    ]);
+    result
 }
 
-fn tex_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.bounded("string", r"\$\$", r"\$\$", true);
-        result.bounded("string", r"\\\[", r"\\\]", false);
-        result.bounded("string", r"\\\(", r"\\\)", false);
-        result.bounded("block", r"\\begin\{verbatim\*?\}", r"\\end\{verbatim\*?\}", false);
-        result.keyword("keyword", r"\\(?:[A-Za-z@]+\*?|[%#$&_{}])");
-        result.bounded("string", "\\$", "\\$", true);
-        result.keyword("comment", r"[^\\](%.*)$");
-        result.keyword("comment", r"^(%.*)$");
-        result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
-        bulk_add(&mut result, "operator", &[
-            r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(#)", r"(\+=)", r"(\-=)", 
-            r"(\*=)", r"(\\=)", r"(\^)", r"(%)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)",
-            r"(\$)", r"(\.\.)", r"(<<)", r"(>>)", r"(\&\&)", r"(\|\|)", r"(!)\S", r"(&)", r"(\|)",
-        ]);
-        result
-    })
+fn latex() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.bounded("string", r"\$\$", r"\$\$", true);
+    result.bounded("string", r"\\\[", r"\\\]", false);
+    result.bounded("string", r"\\\(", r"\\\)", false);
+    result.bounded("block", r"\\begin\{verbatim\*?\}", r"\\end\{verbatim\*?\}", false);
+    result.keyword("keyword", r"\\(?:[A-Za-z@]+\*?|[%#$&_{}])");
+    result.bounded("string", "\\$", "\\$", true);
+    result.keyword("comment", r"[^\\](%.*)$");
+    result.keyword("comment", r"^(%.*)$");
+    result.keyword("digit", "\\b(\\d+\\.\\d+|\\d+)");
+    bulk_add(&mut result, "operator", &[
+        r"(=)", r"(\+)", r"(\-)", r"(\*)", r"(\s/\s)", r"\s(//)\s", r"(#)", r"(\+=)", r"(\-=)",
+        r"(\*=)", r"(\\=)", r"(\^)", r"(%)", r"(==)", r"(!=)", r"(>=)", r"(<=)", r"(<)", r"(>)",
+        r"(\$)", r"(\.\.)", r"(<<)", r"(>>)", r"(\&\&)", r"(\|\|)", r"(!)\S", r"(&)", r"(\|)",
+    ]);
+    result
 }
 
-fn diff_syntax_highlighter() -> &'static Highlighter {
-    static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-    HIGHLIGHTER.get_or_init(|| {
-        let mut result = Highlighter::new(4);
-        result.keyword("heading", r"^(?:diff --git |index |--- |\+\+\+ |(?:new|deleted) file mode |(?:old|new) mode |(?:rename|copy) (?:from|to) ).*$");
-        result.keyword("comment", r"^\\ No newline at end of file$");
-        result.keyword("insertion", r"^(\+(?:[^+]|$).*)$");
-        result.keyword("deletion", r"^\-(?:[^-]|$).*$");
-        result.keyword("comment", r"@@.*@@");
-        result
-    })
+fn diff() -> Highlighter {
+    let mut result = Highlighter::new(4);
+    result.keyword("heading", r"^(?:diff --git |index |--- |\+\+\+ |(?:new|deleted) file mode |(?:old|new) mode |(?:rename|copy) (?:from|to) ).*$");
+    result.keyword("comment", r"^\\ No newline at end of file$");
+    result.keyword("insertion", r"^(\+(?:[^+]|$).*)$");
+    result.keyword("deletion", r"^\-(?:[^-]|$).*$");
+    result.keyword("comment", r"@@.*@@");
+    result
 }
 
 fn double_quoted(h: &mut Highlighter) {
@@ -1945,7 +1853,7 @@ fn groovy() -> Highlighter {
 }
 
 fn objective_c() -> Highlighter {
-    let mut h = cpp_syntax_highlighter().clone();
+    let mut h = cached::cpp().clone();
     h.bounded("string", r#"@""#, "\"", true);
     h.keyword("boolean", r"\b(?:YES|NO)\b");
     h.keyword("keyword", r"@(?:interface|implementation|protocol|end|class|selector|property|synthesize|dynamic|autoreleasepool|try|catch|finally|throw|optional|required|public|protected|private|package|encode|synchronized|import|available)\b");
@@ -2975,7 +2883,7 @@ fn fish() -> Highlighter {
 }
 
 fn zsh() -> Highlighter {
-    let mut h = shell_syntax_highlighter().clone();
+    let mut h = cached::bash().clone();
     add_keywords(
         &mut h,
         &[
@@ -3604,7 +3512,7 @@ fn jq() -> Highlighter {
 }
 
 fn jsonc() -> Highlighter {
-    let mut h = json_syntax_highlighter().clone();
+    let mut h = cached::json().clone();
     c_comments(&mut h);
     h
 }
