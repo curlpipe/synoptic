@@ -56,7 +56,7 @@ fn main() {
 
     // Now let's run the highlighter on the example code
     // The run method takes a vector of strings (for each line)
-    let code = CODE
+    let code: Vec<String> = CODE
         .split('\n')
         .map(|line| line.to_string())
         .collect();
@@ -66,7 +66,7 @@ fn main() {
     // Let's render the output
     for (line_number, line) in code.iter().enumerate() {
         // Line returns tokens for the corresponding line
-        for token in h.line(line_number, &line) {
+        for token in h.line(line_number, line) {
             // Tokens can either require highlighting or not require highlighting
             match token {
                 // This is some text that needs to be highlighted
