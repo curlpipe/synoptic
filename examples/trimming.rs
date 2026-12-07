@@ -46,6 +46,7 @@ fn colour(name: &str) -> Fg {
         "list" => Fg::Green,
         "insertion" => Fg::Green,
         "deletion" => Fg::Red,
+        "heading" => Fg::Yellow,
         "reference" => Fg::Purple,
         _ => panic!("unknown token {name}"),
     }
