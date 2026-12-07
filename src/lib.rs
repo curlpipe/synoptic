@@ -145,6 +145,7 @@ impl TokOpt {
         Some(ch)
     }
 
+    /// Drops leading display columns, padding any partially skipped character.
     pub fn skip(&mut self, idx: usize, tab_width: usize) {
         let text = self.text_mut();
         let (byte, partial) = display_boundary(text, idx, tab_width);
@@ -157,6 +158,7 @@ impl TokOpt {
         }
     }
 
+    /// Keeps leading display columns, padding if the cut splits a character.
     pub fn take(&mut self, idx: usize, tab_width: usize) {
         let text = self.text_mut();
         let (byte, partial) = display_boundary(text, idx, tab_width);
@@ -165,6 +167,7 @@ impl TokOpt {
     }
 }
 
+// Measures one character with the same tab policy as strings.
 fn char_width(ch: char, tab_width: usize) -> usize {
     width(ch.encode_utf8(&mut [0; 4]), tab_width)
 }
@@ -184,7 +187,7 @@ fn display_boundary(text: &str, mut columns: usize, tab_width: usize) -> (usize,
     (text.len(), 0)
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum TokenizeState {
     Plain,
     Bounded(usize),
@@ -277,6 +280,7 @@ impl Highlighter {
         self.register_bounded(name, &start, &end, Some((&i_start, &i_end)), escapable);
     }
 
+    // Compiles all delimiters before registering the rule and its atoms.
     fn register_bounded(
         &mut self,
         name: String,
@@ -322,8 +326,9 @@ impl Highlighter {
     /// use append to add extra lines to the document.
     pub fn run(&mut self, lines: &[String]) {
         self.atoms.resize_with(lines.len(), Vec::new);
+        let mut mapping = Vec::new();
         for (line, atoms) in lines.iter().zip(&mut self.atoms) {
-            Self::atomize_into(&self.atom_def, self.tab_width, line, atoms);
+            Self::atomize_into(&self.atom_def, self.tab_width, line, atoms, &mut mapping);
         }
         self.tokenize();
     }
@@ -356,7 +361,15 @@ impl Highlighter {
     pub fn line(&self, y: usize, line: &str) -> Vec<TokOpt> {
         let expanded;
         let line = if line.contains('\t') {
-            expanded = line.replace('\t', &" ".repeat(self.tab_width));
+            const SPACES: &str = "                ";
+            let padding;
+            let spaces = if let Some(spaces) = SPACES.get(..self.tab_width) {
+                spaces
+            } else {
+                padding = " ".repeat(self.tab_width);
+                &padding
+            };
+            expanded = line.replace('\t', spaces);
             &expanded
         } else {
             line
@@ -450,14 +463,31 @@ impl Highlighter {
     /// This process will turn a line into a vector of atoms
     fn atomize(&self, line: &str) -> Vec<Atom> {
         let mut atoms = Vec::new();
-        Self::atomize_into(&self.atom_def, self.tab_width, line, &mut atoms);
+        Self::atomize_into(
+            &self.atom_def,
+            self.tab_width,
+            line,
+            &mut atoms,
+            &mut Vec::new(),
+        );
         atoms
     }
 
-    fn atomize_into(definitions: &[AtomDef], tab_width: usize, line: &str, atoms: &mut Vec<Atom>) {
-        atoms.clear();
+    // Reuses the output and offset buffers while applying rules in registration order.
+    fn atomize_into(
+        definitions: &[AtomDef],
+        tab_width: usize,
+        line: &str,
+        atoms: &mut Vec<Atom>,
+        mapping: &mut Vec<usize>,
+    ) {
+        if line.is_empty() {
+            atoms.clear();
+            return;
+        }
         let direct_offsets = line.is_ascii() && (tab_width == 1 || !line.contains('\t'));
-        let mut mapping = None;
+        let mut mapped = false;
+        let mut used = 0;
         for def in definitions {
             let add = |matched: regex::Match<'_>| {
                 if matched.is_empty() {
@@ -466,8 +496,10 @@ impl Highlighter {
                 let x = if direct_offsets {
                     matched.range()
                 } else {
-                    let mapping =
-                        mapping.get_or_insert_with(|| byte_to_column(line, tab_width));
+                    if !mapped {
+                        fill_byte_columns(line, tab_width, mapping);
+                        mapped = true;
+                    }
                     mapping[matched.start()]..mapping[matched.end()]
                 };
                 if x.is_empty() {
@@ -479,13 +511,24 @@ impl Highlighter {
                     .rev()
                     .take_while(|&&byte| byte == b'\\')
                     .count();
-                atoms.push(Atom {
-                    name: def.name.clone(),
-                    kind: def.kind.clone(),
-                    tok: def.tok,
-                    x,
-                    backslashed: backslashes % 2 != 0,
-                });
+                let backslashed = backslashes % 2 != 0;
+                // A repeated full pass can reuse both the atom slot and its name buffer.
+                if let Some(atom) = atoms.get_mut(used) {
+                    atom.name.clone_from(&def.name);
+                    atom.kind = def.kind.clone();
+                    atom.tok = def.tok;
+                    atom.x = x;
+                    atom.backslashed = backslashed;
+                } else {
+                    atoms.push(Atom {
+                        name: def.name.clone(),
+                        kind: def.kind.clone(),
+                        tok: def.tok,
+                        x,
+                        backslashed,
+                    });
+                }
+                used += 1;
             };
             if def.exp.captures_len() == 1 {
                 def.exp.find_iter(line).for_each(add);
@@ -493,10 +536,12 @@ impl Highlighter {
                 regex_matches(&def.exp, line).for_each(add);
             }
         }
+        atoms.truncate(used);
         // Keep registration order for matches starting at the same position.
         atoms.sort_by_key(|atom| atom.x.start);
     }
 
+    // Rebuilds token indices and line checkpoints after a full run or a line splice.
     fn tokenize(&mut self) {
         self.line_starts.clear();
         self.line_starts.reserve(self.atoms.len());
@@ -507,6 +552,8 @@ impl Highlighter {
             self.tokenize_line(y);
         }
     }
+
+    // Rebuilds from the edited line and keeps any suffix with an unchanged incoming state.
     fn retokenize_edit(&mut self, y: usize) {
         let start = self.line_starts[y];
         let mut state = start.state;
@@ -540,12 +587,12 @@ impl Highlighter {
             references.iter_mut().for_each(|id| *id += first_token);
             next += 1;
 
-            // At a shared plain boundary, the remaining lines are independent of this edit.
-            if matches!(state, TokenizeState::Plain)
+            // A matching state can reuse the suffix when there is no open segment to close.
+            if !matches!(state, TokenizeState::Bounded(_))
                 && self
                     .line_starts
                     .get(next)
-                    .is_some_and(|start| matches!(start.state, TokenizeState::Plain))
+                    .is_some_and(|start| start.state == state)
             {
                 break;
             }
@@ -561,6 +608,7 @@ impl Highlighter {
         let old_count = end_token - first_token;
         let new_count = tokens.len();
         self.tokens.splice(first_token..end_token, tokens);
+        // Token indices in retained lines shift only when the replacement changes the count.
         if new_count != old_count {
             for id in self.line_ref[next..].iter_mut().flatten() {
                 *id = *id - old_count + new_count;
@@ -571,6 +619,7 @@ impl Highlighter {
         }
     }
 
+    // Records the incoming state, then updates tokens and references for this line.
     fn tokenize_line(&mut self, y: usize) {
         self.line_starts.push(LineStart {
             state: self.tokenize_state,
@@ -587,6 +636,7 @@ impl Highlighter {
     }
 }
 
+// Resolves overlaps and advances the bounded-token state across a line of sorted atoms.
 fn tokenize_atoms(
     y: usize,
     atoms: &[Atom],
@@ -647,15 +697,15 @@ fn tokenize_atoms(
     }
 }
 
-fn byte_to_column(line: &str, tab_width: usize) -> Vec<usize> {
-    let mut offsets = vec![0; line.len() + 1];
+// Maps UTF-8 character boundaries to offsets in the tab-expanded line.
+fn fill_byte_columns(line: &str, tab_width: usize, offsets: &mut Vec<usize>) {
+    offsets.resize(line.len() + 1, 0);
     let mut column = 0;
     for (byte, ch) in line.char_indices() {
         offsets[byte] = column;
         column += if ch == '\t' { tab_width } else { 1 };
     }
     offsets[line.len()] = column;
-    offsets
 }
 
 // Move through the original UTF-8 by character count, copying each span as a slice.
@@ -672,6 +722,7 @@ fn take_prefix<'a>(text: &mut &'a str, count: usize, ascii: bool) -> &'a str {
     prefix
 }
 
+// Sorted starts make adjacent pairs sufficient to detect an overlap.
 fn has_overlaps(atoms: &[Atom]) -> bool {
     atoms.windows(2).any(|pair| pair[0].x.end > pair[1].x.start)
 }
@@ -679,19 +730,35 @@ fn has_overlaps(atoms: &[Atom]) -> bool {
 /// Finds regex matches and returns their character ranges after tab expansion.
 /// Uses the last participating capture group, or the whole match.
 pub fn find_all(exp: &Regex, target: &str, tab_width: usize) -> Vec<Range<usize>> {
-    let mapping = byte_to_column(target, tab_width);
-    regex_matches(exp, target)
-        .map(|matched| mapping[matched.start()]..mapping[matched.end()])
-        .collect()
+    let direct_offsets = target.is_ascii() && (tab_width == 1 || !target.contains('\t'));
+    let mut mapping = Vec::new();
+    let range = |matched: regex::Match<'_>| {
+        if direct_offsets {
+            matched.range()
+        } else {
+            if mapping.is_empty() {
+                fill_byte_columns(target, tab_width, &mut mapping);
+            }
+            mapping[matched.start()]..mapping[matched.end()]
+        }
+    };
+    if exp.captures_len() == 1 {
+        exp.find_iter(target).map(range).collect()
+    } else {
+        regex_matches(exp, target).map(range).collect()
+    }
 }
 
+// Uses the highest-numbered participating capture, falling back to the whole match.
 fn regex_matches<'a>(exp: &'a Regex, target: &'a str) -> impl Iterator<Item = regex::Match<'a>> {
     exp.captures_iter(target).filter_map(|captures| {
-        (0..captures.len()).rev().find_map(|group| captures.get(group))
+        (0..captures.len())
+            .rev()
+            .find_map(|group| captures.get(group))
     })
 }
 
-/// HashMap<byte_idx, char_idx>
+/// Maps UTF-8 byte offsets to character offsets after tab expansion.
 pub fn create_mapping(
     target: &str,
     tab_width: usize,
@@ -737,7 +804,8 @@ pub fn trim_fit(input: &[TokOpt], start: usize, length: usize, tab_width: usize)
 
     let mut result = Vec::new();
     if let Some((first, offset)) = find_tok_index(input, start, tab_width) {
-        let end = find_tok_index(input, start.saturating_add(length), tab_width);
+        let end = find_tok_index(&input[first..], offset.saturating_add(length), tab_width)
+            .map(|(index, offset)| (first + index, offset));
         let stop = end.map_or(input.len(), |(index, offset)| {
             index + usize::from(offset != 0)
         });
@@ -784,7 +852,8 @@ pub fn find_tok_index(
     None
 }
 
-/// Function to obtain a syntax highlighter based on a file extension
+/// Creates a highlighter for a case-insensitive file extension.
+/// Unknown extensions get a highlighter with no rules.
 pub fn from_extension(ext: &str, tab_width: usize) -> Option<Highlighter> {
     let mut result = match ext.to_lowercase().as_str() {
         "rs" => rust_syntax_highlighter().to_owned(),
@@ -829,24 +898,28 @@ pub fn from_extension(ext: &str, tab_width: usize) -> Option<Highlighter> {
     Some(result)
 }
 
+// Highlights the tag name without its opening markup.
 fn add_html_keywords(h: &mut Highlighter, kw: &[&str]) {
     h.keyword("keyword", &format!(r"(?:<|</|<!)({})\b", kw.join("|")));
 }
 
+// Registers keyword alternatives that can match inside longer text.
 fn add_keywords_no_boundary(h: &mut Highlighter, kw: &[&str]) {
-    h.keyword("keyword", &format!(r"({})", kw.join("|")));
+    h.keyword("keyword", &format!(r"(?:{})", kw.join("|")));
 }
 
+// Registers keyword alternatives with word boundaries.
 fn add_keywords(h: &mut Highlighter, kw: &[&str]) {
-    h.keyword("keyword", &format!(r"\b({})\b", kw.join("|")));
+    h.keyword("keyword", &format!(r"\b(?:{})\b", kw.join("|")));
 }
 
+// Registers the supplied forms and their uppercase equivalents.
 fn add_keywords_case_indep(h: &mut Highlighter, kw: &[&str]) {
-    h.keyword("keyword", &format!(r"\b({})\b", kw.join("|")));
+    h.keyword("keyword", &format!(r"\b(?:{})\b", kw.join("|")));
     h.keyword(
         "keyword",
         &format!(
-            r"\b({})\b",
+            r"\b(?:{})\b",
             kw.iter()
                 .map(|x| x.to_uppercase())
                 .collect::<Vec<_>>()
@@ -855,10 +928,12 @@ fn add_keywords_case_indep(h: &mut Highlighter, kw: &[&str]) {
     );
 }
 
+// Combines rules of one kind while preserving alternative priority.
 fn bulk_add(h: &mut Highlighter, name: &str, kw: &[&str]) {
-    h.keyword(name, &format!(r"({})", kw.join("|")));
+    h.keyword(name, &format!(r"(?:{})", kw.join("|")));
 }
 
+// Built-in rule sets compile on first use and share compiled regexes across clones.
 fn rust_syntax_highlighter() -> &'static Highlighter {
     static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
     HIGHLIGHTER.get_or_init(|| {
