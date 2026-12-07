@@ -217,6 +217,7 @@ pub struct Highlighter {
     pub tab_width: usize,
     tokenize_state: TokenizeState,
     line_starts: Vec<LineStart>,
+    edit_atoms: Vec<Atom>,
 }
 
 impl Highlighter {
@@ -231,6 +232,7 @@ impl Highlighter {
             tab_width,
             tokenize_state: TokenizeState::Plain,
             line_starts: Vec::new(),
+            edit_atoms: Vec::new(),
         }
     }
 
@@ -338,7 +340,8 @@ impl Highlighter {
         // Atomize this line
         self.atoms.push(self.atomize(line));
         self.line_ref.push(vec![]);
-        self.tokenize_line(self.atoms.len() - 1);
+        let mut used = self.tokens.len();
+        self.tokenize_line(self.atoms.len() - 1, &mut used);
     }
 
     /// Once you have called the run or append methods, you can use this function
@@ -382,7 +385,8 @@ impl Highlighter {
                 vec![TokOpt::None(line.to_owned())]
             };
         }
-        let mut result = Vec::with_capacity(references.len() + 1);
+        // Each highlighted span can have an unhighlighted span before it.
+        let mut result = Vec::with_capacity(references.len() * 2 + 1);
         let ascii = line.is_ascii();
         let mut remaining = line;
         let mut cursor = 0;
@@ -427,21 +431,32 @@ impl Highlighter {
     /// Whenever a character is deleted or inserted on a line,
     /// call this function to update any tokens.
     pub fn edit(&mut self, y: usize, line: &str) {
-        let new_atoms = self.atomize(line);
-        let old_atoms = std::mem::replace(&mut self.atoms[y], new_atoms);
+        Self::atomize_into(
+            &self.atom_def,
+            self.tab_width,
+            line,
+            &mut self.edit_atoms,
+            &mut Vec::new(),
+        );
+        std::mem::swap(&mut self.atoms[y], &mut self.edit_atoms);
+        let old_atoms = &self.edit_atoms;
         let new_atoms = &self.atoms[y];
 
         // Token references survive shifts as long as the same atoms are selected.
+        let mut moved = false;
         let same_atoms = old_atoms.len() == new_atoms.len()
             && old_atoms.iter().zip(new_atoms).all(|(old, new)| {
-                old.name == new.name
-                    && old.kind == new.kind
+                moved |= old.x != new.x;
+                old.kind == new.kind
                     && old.tok == new.tok
                     && old.backslashed == new.backslashed
+                    && old.name == new.name
             });
-        if !same_atoms
-            || (old_atoms != *new_atoms && (has_overlaps(&old_atoms) || has_overlaps(new_atoms)))
-        {
+        let changed =
+            !same_atoms || (moved && (has_overlaps(old_atoms) || has_overlaps(new_atoms)));
+        // Keep the allocation for the next edit, without retaining the old line's atoms.
+        self.edit_atoms.clear();
+        if changed {
             self.retokenize_edit(y);
         }
     }
@@ -545,12 +560,13 @@ impl Highlighter {
     fn tokenize(&mut self) {
         self.line_starts.clear();
         self.line_starts.reserve(self.atoms.len());
-        self.tokens.clear();
         self.tokenize_state = TokenizeState::Plain;
         self.line_ref.resize_with(self.atoms.len(), Vec::new);
+        let mut used = 0;
         for y in 0..self.atoms.len() {
-            self.tokenize_line(y);
+            self.tokenize_line(y, &mut used);
         }
+        self.tokens.truncate(used);
     }
 
     // Rebuilds from the edited line and keeps any suffix with an unchanged incoming state.
@@ -569,6 +585,7 @@ impl Highlighter {
             tokens.push(open);
         }
 
+        let mut used = tokens.len();
         let mut next = y;
         while next < self.atoms.len() {
             self.line_starts[next] = LineStart {
@@ -582,18 +599,28 @@ impl Highlighter {
                 &self.bounded_def,
                 &mut state,
                 &mut tokens,
+                &mut used,
                 references,
             );
             references.iter_mut().for_each(|id| *id += first_token);
             next += 1;
 
-            // A matching state can reuse the suffix when there is no open segment to close.
-            if !matches!(state, TokenizeState::Bounded(_))
-                && self
-                    .line_starts
-                    .get(next)
-                    .is_some_and(|start| start.state == state)
+            if let Some(boundary) = self
+                .line_starts
+                .get(next)
+                .filter(|start| start.state == state)
             {
+                // The retained suffix closes the new open segment at the same delimiter.
+                if matches!(state, TokenizeState::Bounded(_)) {
+                    let TokenRef::Bounded { end: old_end, .. } = &self.tokens[boundary.tokens - 1]
+                    else {
+                        unreachable!("the old bounded state must have an open segment");
+                    };
+                    let TokenRef::Bounded { end, .. } = &mut tokens[used - 1] else {
+                        unreachable!("the new bounded state must have an open segment");
+                    };
+                    end.clone_from(old_end);
+                }
                 break;
             }
         }
@@ -610,20 +637,25 @@ impl Highlighter {
         self.tokens.splice(first_token..end_token, tokens);
         // Token indices in retained lines shift only when the replacement changes the count.
         if new_count != old_count {
-            for id in self.line_ref[next..].iter_mut().flatten() {
-                *id = *id - old_count + new_count;
+            // A retained bounded segment can be referenced one slot before the boundary.
+            // Apply the signed shift in one step so that this index cannot underflow.
+            let shift = new_count.wrapping_sub(old_count);
+            for references in &mut self.line_ref[next..] {
+                for id in references {
+                    *id = id.wrapping_add(shift);
+                }
             }
             for start in &mut self.line_starts[next..] {
-                start.tokens = start.tokens - old_count + new_count;
+                start.tokens = start.tokens.wrapping_add(shift);
             }
         }
     }
 
     // Records the incoming state, then updates tokens and references for this line.
-    fn tokenize_line(&mut self, y: usize) {
+    fn tokenize_line(&mut self, y: usize, used: &mut usize) {
         self.line_starts.push(LineStart {
             state: self.tokenize_state,
-            tokens: self.tokens.len(),
+            tokens: *used,
         });
         tokenize_atoms(
             y,
@@ -631,6 +663,7 @@ impl Highlighter {
             &self.bounded_def,
             &mut self.tokenize_state,
             &mut self.tokens,
+            used,
             &mut self.line_ref[y],
         );
     }
@@ -643,6 +676,7 @@ fn tokenize_atoms(
     bounded_def: &[BoundedDef],
     state: &mut TokenizeState,
     tokens: &mut Vec<TokenRef>,
+    used: &mut usize,
     line_ref: &mut Vec<usize>,
 ) {
     use AtomKind::*;
@@ -650,7 +684,7 @@ fn tokenize_atoms(
 
     line_ref.clear();
     if matches!(*state, Bounded(_)) {
-        line_ref.push(tokens.len() - 1);
+        line_ref.push(*used - 1);
     }
 
     let mut at_x = 0;
@@ -663,7 +697,7 @@ fn tokenize_atoms(
         let loc = Loc { y, x };
         let token = match (*state, &atom.kind, atom.tok) {
             (Plain | Interpolation(_), Keyword, _) => TokenRef::Keyword {
-                name: atom.name.clone(),
+                name: take_token_name(tokens.get_mut(*used), &atom.name),
                 atom: loc,
             },
             (Plain, Start | Hybrid, Some(id)) | (Interpolation(id), InterpolateEnd, Some(_))
@@ -671,13 +705,13 @@ fn tokenize_atoms(
             {
                 *state = Bounded(id);
                 TokenRef::Bounded {
-                    name: atom.name.clone(),
+                    name: take_token_name(tokens.get_mut(*used), &atom.name),
                     start: loc,
                     end: None,
                 }
             }
             (Bounded(id), End | Hybrid | InterpolateStart, Some(delimiter)) if id == delimiter => {
-                let Some(TokenRef::Bounded { end, .. }) = tokens.last_mut() else {
+                let Some(TokenRef::Bounded { end, .. }) = tokens.get_mut(*used - 1) else {
                     unreachable!("an active bounded token must have an open segment");
                 };
                 *end = Some(loc);
@@ -691,12 +725,28 @@ fn tokenize_atoms(
             }
             _ => continue,
         };
-        line_ref.push(tokens.len());
-        tokens.push(token);
+        line_ref.push(*used);
+        if let Some(slot) = tokens.get_mut(*used) {
+            *slot = token;
+        } else {
+            tokens.push(token);
+        }
+        *used += 1;
         at_x = atom.x.end;
     }
 }
 
+// Takes the old name buffer when a full pass replaces an existing token slot.
+fn take_token_name(slot: Option<&mut TokenRef>, name: &str) -> String {
+    let Some(TokenRef::Keyword { name: buffer, .. } | TokenRef::Bounded { name: buffer, .. }) =
+        slot
+    else {
+        return name.to_owned();
+    };
+    buffer.clear();
+    buffer.push_str(name);
+    std::mem::take(buffer)
+}
 // Maps UTF-8 character boundaries to offsets in the tab-expanded line.
 fn fill_byte_columns(line: &str, tab_width: usize, offsets: &mut Vec<usize>) {
     offsets.resize(line.len() + 1, 0);
