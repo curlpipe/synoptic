@@ -191,6 +191,12 @@ enum TokenizeState {
     Interpolation(usize),
 }
 
+#[derive(Debug, Clone, Copy)]
+struct LineStart {
+    state: TokenizeState,
+    tokens: usize,
+}
+
 /// This is the main struct that will highlight your document
 #[derive(Debug, Clone)]
 pub struct Highlighter {
@@ -207,6 +213,7 @@ pub struct Highlighter {
     /// How many spaces a tab character should be
     pub tab_width: usize,
     tokenize_state: TokenizeState,
+    line_starts: Vec<LineStart>,
 }
 
 impl Highlighter {
@@ -220,6 +227,7 @@ impl Highlighter {
             tokens: vec![],
             tab_width,
             tokenize_state: TokenizeState::Plain,
+            line_starts: Vec::new(),
         }
     }
 
@@ -313,8 +321,10 @@ impl Highlighter {
     /// Note that this will overwrite any existing information,
     /// use append to add extra lines to the document.
     pub fn run(&mut self, lines: &[String]) {
-        // Atomize every line
-        self.atoms = lines.iter().map(|l| self.atomize(l)).collect();
+        self.atoms.resize_with(lines.len(), Vec::new);
+        for (line, atoms) in lines.iter().zip(&mut self.atoms) {
+            Self::atomize_into(&self.atom_def, self.tab_width, line, atoms);
+        }
         self.tokenize();
     }
 
@@ -351,11 +361,20 @@ impl Highlighter {
         } else {
             line
         };
-        let mut result = Vec::new();
-        let mut chars = line.chars();
+        let references = &self.line_ref[y];
+        if references.is_empty() {
+            return if line.is_empty() {
+                Vec::new()
+            } else {
+                vec![TokOpt::None(line.to_owned())]
+            };
+        }
+        let mut result = Vec::with_capacity(references.len() + 1);
+        let ascii = line.is_ascii();
+        let mut remaining = line;
         let mut cursor = 0;
 
-        for &token in &self.line_ref[y] {
+        for &token in references {
             let (name, start, end) = match &self.tokens[token] {
                 TokenRef::Keyword { name, atom } => {
                     let range = &self.atoms[atom.y][atom.x].x;
@@ -375,20 +394,19 @@ impl Highlighter {
                 }
             };
             if start > cursor {
-                let plain: String = chars.by_ref().take(start - cursor).collect();
+                let plain = take_prefix(&mut remaining, start - cursor, ascii);
                 if !plain.is_empty() {
-                    result.push(TokOpt::None(plain));
+                    result.push(TokOpt::None(plain.to_owned()));
                 }
             }
-            let text: String = chars.by_ref().take(end - start).collect();
+            let text = take_prefix(&mut remaining, end - start, ascii);
             if !text.is_empty() {
-                result.push(TokOpt::Some(text, name.clone()));
+                result.push(TokOpt::Some(text.to_owned(), name.clone()));
             }
             cursor = end;
         }
-        let rest: String = chars.collect();
-        if !rest.is_empty() {
-            result.push(TokOpt::None(rest));
+        if !remaining.is_empty() {
+            result.push(TokOpt::None(remaining.to_owned()));
         }
         result
     }
@@ -411,7 +429,7 @@ impl Highlighter {
         if !same_atoms
             || (old_atoms != *new_atoms && (has_overlaps(&old_atoms) || has_overlaps(new_atoms)))
         {
-            self.tokenize();
+            self.retokenize_edit(y);
         }
     }
 
@@ -431,20 +449,29 @@ impl Highlighter {
 
     /// This process will turn a line into a vector of atoms
     fn atomize(&self, line: &str) -> Vec<Atom> {
-        let direct_offsets = line.is_ascii() && (self.tab_width == 1 || !line.contains('\t'));
-        let mut mapping = None;
         let mut atoms = Vec::new();
-        for def in &self.atom_def {
-            for matched in regex_matches(&def.exp, line).filter(|matched| !matched.is_empty()) {
+        Self::atomize_into(&self.atom_def, self.tab_width, line, &mut atoms);
+        atoms
+    }
+
+    fn atomize_into(definitions: &[AtomDef], tab_width: usize, line: &str, atoms: &mut Vec<Atom>) {
+        atoms.clear();
+        let direct_offsets = line.is_ascii() && (tab_width == 1 || !line.contains('\t'));
+        let mut mapping = None;
+        for def in definitions {
+            let add = |matched: regex::Match<'_>| {
+                if matched.is_empty() {
+                    return;
+                }
                 let x = if direct_offsets {
                     matched.range()
                 } else {
                     let mapping =
-                        mapping.get_or_insert_with(|| create_mapping(line, self.tab_width));
-                    mapping[&matched.start()]..mapping[&matched.end()]
+                        mapping.get_or_insert_with(|| byte_to_column(line, tab_width));
+                    mapping[matched.start()]..mapping[matched.end()]
                 };
                 if x.is_empty() {
-                    continue;
+                    return;
                 }
                 // Escape detection uses source bytes, before tab expansion.
                 let backslashes = line.as_bytes()[..matched.start()]
@@ -459,78 +486,190 @@ impl Highlighter {
                     x,
                     backslashed: backslashes % 2 != 0,
                 });
+            };
+            if def.exp.captures_len() == 1 {
+                def.exp.find_iter(line).for_each(add);
+            } else {
+                regex_matches(&def.exp, line).for_each(add);
             }
         }
         // Keep registration order for matches starting at the same position.
         atoms.sort_by_key(|atom| atom.x.start);
-        atoms
     }
 
     fn tokenize(&mut self) {
-        self.tokenize_state = TokenizeState::Plain;
+        self.line_starts.clear();
+        self.line_starts.reserve(self.atoms.len());
         self.tokens.clear();
+        self.tokenize_state = TokenizeState::Plain;
         self.line_ref.resize_with(self.atoms.len(), Vec::new);
-        self.line_ref.iter_mut().for_each(Vec::clear);
         for y in 0..self.atoms.len() {
             self.tokenize_line(y);
         }
     }
-
-    fn tokenize_line(&mut self, y: usize) {
-        use AtomKind::*;
-        use TokenizeState::*;
-
-        let line_ref = &mut self.line_ref[y];
-        if matches!(self.tokenize_state, Bounded(_)) {
-            line_ref.push(self.tokens.len() - 1);
+    fn retokenize_edit(&mut self, y: usize) {
+        let start = self.line_starts[y];
+        let mut state = start.state;
+        let mut tokens = Vec::new();
+        let mut first_token = start.tokens;
+        if matches!(state, TokenizeState::Bounded(_)) {
+            // Include the open segment so its end can move without invalidating earlier references.
+            first_token -= 1;
+            let mut open = self.tokens[first_token].clone();
+            if let TokenRef::Bounded { end, .. } = &mut open {
+                *end = None;
+            }
+            tokens.push(open);
         }
 
-        let mut at_x = 0;
-        for (x, atom) in self.atoms[y].iter().enumerate() {
-            if atom.x.start < at_x
-                || (atom.backslashed && atom.tok.is_some_and(|id| self.bounded_def[id].escapable))
-            {
-                continue;
-            }
-            let loc = Loc { y, x };
-            let token = match (self.tokenize_state, &atom.kind, atom.tok) {
-                (Plain | Interpolation(_), Keyword, _) => TokenRef::Keyword {
-                    name: atom.name.clone(),
-                    atom: loc,
-                },
-                (Plain, Start | Hybrid, Some(id))
-                | (Interpolation(id), InterpolateEnd, Some(_))
-                    if atom.tok == Some(id) =>
-                {
-                    self.tokenize_state = Bounded(id);
-                    TokenRef::Bounded {
-                        name: atom.name.clone(),
-                        start: loc,
-                        end: None,
-                    }
-                }
-                (Bounded(id), End | Hybrid | InterpolateStart, Some(delimiter))
-                    if id == delimiter =>
-                {
-                    let Some(TokenRef::Bounded { end, .. }) = self.tokens.last_mut() else {
-                        unreachable!("an active bounded token must have an open segment");
-                    };
-                    *end = Some(loc);
-                    self.tokenize_state = if atom.kind == InterpolateStart {
-                        Interpolation(id)
-                    } else {
-                        Plain
-                    };
-                    at_x = atom.x.end;
-                    continue;
-                }
-                _ => continue,
+        let mut next = y;
+        while next < self.atoms.len() {
+            self.line_starts[next] = LineStart {
+                state,
+                tokens: first_token + tokens.len(),
             };
-            line_ref.push(self.tokens.len());
-            self.tokens.push(token);
-            at_x = atom.x.end;
+            let references = &mut self.line_ref[next];
+            tokenize_atoms(
+                next,
+                &self.atoms[next],
+                &self.bounded_def,
+                &mut state,
+                &mut tokens,
+                references,
+            );
+            references.iter_mut().for_each(|id| *id += first_token);
+            next += 1;
+
+            // At a shared plain boundary, the remaining lines are independent of this edit.
+            if matches!(state, TokenizeState::Plain)
+                && self
+                    .line_starts
+                    .get(next)
+                    .is_some_and(|start| matches!(start.state, TokenizeState::Plain))
+            {
+                break;
+            }
+        }
+
+        let end_token = self
+            .line_starts
+            .get(next)
+            .map_or(self.tokens.len(), |end| end.tokens);
+        if next == self.atoms.len() {
+            self.tokenize_state = state;
+        }
+        let old_count = end_token - first_token;
+        let new_count = tokens.len();
+        self.tokens.splice(first_token..end_token, tokens);
+        if new_count != old_count {
+            for id in self.line_ref[next..].iter_mut().flatten() {
+                *id = *id - old_count + new_count;
+            }
+            for start in &mut self.line_starts[next..] {
+                start.tokens = start.tokens - old_count + new_count;
+            }
         }
     }
+
+    fn tokenize_line(&mut self, y: usize) {
+        self.line_starts.push(LineStart {
+            state: self.tokenize_state,
+            tokens: self.tokens.len(),
+        });
+        tokenize_atoms(
+            y,
+            &self.atoms[y],
+            &self.bounded_def,
+            &mut self.tokenize_state,
+            &mut self.tokens,
+            &mut self.line_ref[y],
+        );
+    }
+}
+
+fn tokenize_atoms(
+    y: usize,
+    atoms: &[Atom],
+    bounded_def: &[BoundedDef],
+    state: &mut TokenizeState,
+    tokens: &mut Vec<TokenRef>,
+    line_ref: &mut Vec<usize>,
+) {
+    use AtomKind::*;
+    use TokenizeState::*;
+
+    line_ref.clear();
+    if matches!(*state, Bounded(_)) {
+        line_ref.push(tokens.len() - 1);
+    }
+
+    let mut at_x = 0;
+    for (x, atom) in atoms.iter().enumerate() {
+        if atom.x.start < at_x
+            || (atom.backslashed && atom.tok.is_some_and(|id| bounded_def[id].escapable))
+        {
+            continue;
+        }
+        let loc = Loc { y, x };
+        let token = match (*state, &atom.kind, atom.tok) {
+            (Plain | Interpolation(_), Keyword, _) => TokenRef::Keyword {
+                name: atom.name.clone(),
+                atom: loc,
+            },
+            (Plain, Start | Hybrid, Some(id)) | (Interpolation(id), InterpolateEnd, Some(_))
+                if atom.tok == Some(id) =>
+            {
+                *state = Bounded(id);
+                TokenRef::Bounded {
+                    name: atom.name.clone(),
+                    start: loc,
+                    end: None,
+                }
+            }
+            (Bounded(id), End | Hybrid | InterpolateStart, Some(delimiter)) if id == delimiter => {
+                let Some(TokenRef::Bounded { end, .. }) = tokens.last_mut() else {
+                    unreachable!("an active bounded token must have an open segment");
+                };
+                *end = Some(loc);
+                *state = if atom.kind == InterpolateStart {
+                    Interpolation(id)
+                } else {
+                    Plain
+                };
+                at_x = atom.x.end;
+                continue;
+            }
+            _ => continue,
+        };
+        line_ref.push(tokens.len());
+        tokens.push(token);
+        at_x = atom.x.end;
+    }
+}
+
+fn byte_to_column(line: &str, tab_width: usize) -> Vec<usize> {
+    let mut offsets = vec![0; line.len() + 1];
+    let mut column = 0;
+    for (byte, ch) in line.char_indices() {
+        offsets[byte] = column;
+        column += if ch == '\t' { tab_width } else { 1 };
+    }
+    offsets[line.len()] = column;
+    offsets
+}
+
+// Move through the original UTF-8 by character count, copying each span as a slice.
+fn take_prefix<'a>(text: &mut &'a str, count: usize, ascii: bool) -> &'a str {
+    let byte = if ascii || count >= text.len() {
+        count.min(text.len())
+    } else {
+        text.char_indices()
+            .nth(count)
+            .map_or(text.len(), |(byte, _)| byte)
+    };
+    let (prefix, rest) = text.split_at(byte);
+    *text = rest;
+    prefix
 }
 
 fn has_overlaps(atoms: &[Atom]) -> bool {
@@ -540,17 +679,15 @@ fn has_overlaps(atoms: &[Atom]) -> bool {
 /// Finds regex matches and returns their character ranges after tab expansion.
 /// Uses the last participating capture group, or the whole match.
 pub fn find_all(exp: &Regex, target: &str, tab_width: usize) -> Vec<Range<usize>> {
-    let mapping = create_mapping(target, tab_width);
+    let mapping = byte_to_column(target, tab_width);
     regex_matches(exp, target)
-        .map(|matched| mapping[&matched.start()]..mapping[&matched.end()])
+        .map(|matched| mapping[matched.start()]..mapping[matched.end()])
         .collect()
 }
 
 fn regex_matches<'a>(exp: &'a Regex, target: &'a str) -> impl Iterator<Item = regex::Match<'a>> {
     exp.captures_iter(target).filter_map(|captures| {
-        (0..captures.len())
-            .rev()
-            .find_map(|group| captures.get(group))
+        (0..captures.len()).rev().find_map(|group| captures.get(group))
     })
 }
 

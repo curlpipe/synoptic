@@ -1,6 +1,6 @@
 use lliw::Fg;
-use synoptic::TokOpt;
 use std::time::Instant;
+use synoptic::TokOpt;
 
 pub static CODE: &str = "\
 /*
@@ -20,9 +20,15 @@ pub fn main() -> bool {
 ";
 
 fn main() {
-    benchmark();
-    /*
-    let mut code: Vec<String> = CODE.split('\n').map(|x| x.to_string()).collect();
+    if std::env::args().nth(1).as_deref() == Some("--demo") {
+        demo();
+    } else {
+        benchmark();
+    }
+}
+
+fn demo() {
+    let code: Vec<String> = CODE.split('\n').map(|x| x.to_string()).collect();
     let mut h = synoptic::from_extension("rs", 4).unwrap();
     h.run(&code);
     for (y, line) in code.iter().enumerate() {
@@ -35,7 +41,6 @@ fn main() {
         }
         println!();
     }
-    */
 }
 
 fn colour(kind: &str) -> Fg {
@@ -75,72 +80,72 @@ fn colour(kind: &str) -> Fg {
 }
 
 fn benchmark() {
-    let start = Instant::now();
+    // Keep the input fixed so timings remain comparable as the library changes.
+    let sample: Vec<_> = CODE
+        .lines()
+        .chain([
+            "fn calculate(x: usize) -> usize { x * 42 + 1 }",
+            "    let value = Some(calculate(3));",
+            "    // A line with no active syntax after this comment.",
+            "",
+        ])
+        .map(str::to_owned)
+        .collect();
+    let file: Vec<_> = sample.iter().cycle().take(16_384).cloned().collect();
     let mut h = synoptic::from_extension("rs", 4).unwrap();
-    let end = Instant::now();
-    println!("Initialisation time: {:?}", end - start);
-
-    let mut file  = std::fs::read_to_string("../src/lib.rs").unwrap().split('\n').map(|x| x.to_string()).collect::<Vec<String>>();
-    let viewport_file1 = file.iter().take(10).cloned().collect::<Vec<String>>();
-    let viewport_file2 = file.iter().take(100).cloned().collect::<Vec<String>>();
-    let viewport_file3 = file.iter().take(1000).cloned().collect::<Vec<String>>();
-
-    let start = Instant::now();
-    h.run(&viewport_file1);
-    let end = Instant::now();
-    println!("Run time ({}): {:?}", 10, end - start);
-    let start = Instant::now();
-    h.run(&viewport_file2);
-    let end = Instant::now();
-    println!("Run time ({}): {:?}", 100, end - start);
-    let start = Instant::now();
-    h.run(&viewport_file3);
-    let end = Instant::now();
-    println!("Run time ({}): {:?}", 1000, end - start);
-    let start = Instant::now();
-    h.run(&file);
-    let end = Instant::now();
-    println!("Run time ({}): {:?}", file.len(), end - start);
-
-    let mut h = synoptic::from_extension("rs", 4).unwrap();
-    //file[9996] = "/*".to_string();
     h.run(&file);
 
-    for (mut y, line) in file.iter().skip(9996).take(7).enumerate() {
-        y += 9996;
-        print!("{: <3} |", y);
-        for token in h.line(y, line) {
-            match token {
-                TokOpt::Some(text, kind) => print!("{}{text}{}", colour(&kind), Fg::Reset),
-                TokOpt::None(text) => print!("{text}"),
-            }
+    for (length, iterations) in [(10, 1_000), (100, 200), (1_000, 40), (file.len(), 8)] {
+        let lines = &file[..length];
+        measure(&format!("run {length:>5} lines"), iterations, || {
+            h.run(std::hint::black_box(lines));
+            std::hint::black_box(&h.tokens);
+        });
+    }
+
+    let mut buffer = synoptic::from_extension("rs", 4).unwrap();
+    measure("append  1000 lines", 8, || {
+        buffer.run(&[]);
+        for line in &file[..1_000] {
+            buffer.append(std::hint::black_box(line));
         }
-        println!();
-    }
+        std::hint::black_box(&buffer.tokens);
+    });
 
-    let start = Instant::now();
-
-    h.edit(10000, "/* this is a test pub  */ pub fn egg() return 3 + 4");
-    file[10000] = "/* this is a test pub  */ pub fn egg() return 3 + 4".to_string();
-    h.edit(10004, "We are all living in a simulation");
-    file[10004] = "We are all living in a simulation".to_string();
-    for i in 1..10000 {
-        h.edit(i, &file[i+1]);
-        file[i] = file[i+1].clone()
-    }
-
-    for (mut y, line) in file.iter().skip(9996).take(7).enumerate() {
-        y += 9996;
-        print!("{: <3} |", y);
-        for token in h.line(y, line) {
-            match token {
-                TokOpt::Some(text, kind) => print!("{}{text}{}", colour(&kind), Fg::Reset),
-                TokOpt::None(text) => print!("{text}"),
-            }
+    measure("render  1000 lines", 30, || {
+        for (y, line) in file[..1_000].iter().enumerate() {
+            std::hint::black_box(h.line(y, std::hint::black_box(line)));
         }
-        println!();
-    }
+    });
 
-    let end = Instant::now();
-    println!("Edit time: {:?}", end - start);
+    for (label, y) in [
+        ("edit near start", sample.len()),
+        (
+            "edit near end",
+            (file.len() / sample.len() - 2) * sample.len(),
+        ),
+    ] {
+        let original = &file[y];
+        let replacement = "let value = compute(42);";
+        measure(label, 100, || {
+            h.edit(y, std::hint::black_box(replacement));
+            std::hint::black_box(&h.tokens);
+            h.edit(y, std::hint::black_box(original));
+            std::hint::black_box(&h.tokens);
+        });
+    }
+}
+
+fn measure(label: &str, iterations: u32, mut operation: impl FnMut()) {
+    operation();
+    let mut samples = [std::time::Duration::ZERO; 5];
+    for sample in &mut samples {
+        let start = Instant::now();
+        for _ in 0..iterations {
+            operation();
+        }
+        *sample = start.elapsed() / iterations;
+    }
+    samples.sort_unstable();
+    println!("{label:<22} {:>12?}", samples[samples.len() / 2]);
 }
