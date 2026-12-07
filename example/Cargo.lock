@@ -12,24 +12,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "char_index"
-version = "0.1.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df13c05ea797029a3ab6548c7e9c0f429a8aa873d0a19967ff290ad7b6888869"
-
-[[package]]
 name = "example"
 version = "0.1.0"
 dependencies = [
  "lliw",
  "synoptic",
 ]
-
-[[package]]
-name = "if_chain"
-version = "1.0.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd62e6b5e86ea8eeeb8db1de02880a6abc01a397b2ebb64b5d74ac255318f5cb"
 
 [[package]]
 name = "lliw"
@@ -82,8 +70,6 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 name = "synoptic"
 version = "3.0.0"
 dependencies = [
- "char_index",
- "if_chain",
  "nohash-hasher",
  "regex",
  "unicode-width",

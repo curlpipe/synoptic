@@ -66,7 +66,7 @@ fn main() {
     // Let's render the output
     for (line_number, line) in code.iter().enumerate() {
         // Line returns tokens for the corresponding line
-        for token in h.line(line_number, &line) {
+        for token in h.line(line_number, line) {
             // Tokens can either require highlighting or not require highlighting
             match token {
                 // This is some text that needs to be highlighted

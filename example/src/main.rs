@@ -1,5 +1,5 @@
 use lliw::Fg;
-use synoptic::{Highlighter, TokOpt};
+use synoptic::TokOpt;
 use std::time::Instant;
 
 pub static CODE: &str = "\
@@ -27,7 +27,7 @@ fn main() {
     h.run(&code);
     for (y, line) in code.iter().enumerate() {
         print!("{: <3} |", y);
-        for token in h.line(y, &line) {
+        for token in h.line(y, line) {
             match token {
                 TokOpt::Some(text, kind) => print!("{}{text}{}", colour(&kind), Fg::Reset),
                 TokOpt::None(text) => print!("{text}"),
@@ -62,7 +62,6 @@ fn colour(kind: &str) -> Fg {
         "italic" => Fg::Rgb(125, 151, 38),
         "block" => Fg::Rgb(125, 151, 38),
         "table" => Fg::Rgb(125, 151, 38),
-        "type" => Fg::Rgb(165, 152, 13),
         "linebreak" => Fg::Rgb(54, 161, 102),
         "math" => Fg::Rgb(54, 161, 102),
         "footnote" => Fg::Rgb(108, 107, 90),
@@ -110,7 +109,7 @@ fn benchmark() {
     for (mut y, line) in file.iter().skip(9996).take(7).enumerate() {
         y += 9996;
         print!("{: <3} |", y);
-        for token in h.line(y, &line) {
+        for token in h.line(y, line) {
             match token {
                 TokOpt::Some(text, kind) => print!("{}{text}{}", colour(&kind), Fg::Reset),
                 TokOpt::None(text) => print!("{text}"),
@@ -121,9 +120,9 @@ fn benchmark() {
 
     let start = Instant::now();
 
-    h.edit(10000, &"/* this is a test pub  */ pub fn egg() return 3 + 4".to_string());
+    h.edit(10000, "/* this is a test pub  */ pub fn egg() return 3 + 4");
     file[10000] = "/* this is a test pub  */ pub fn egg() return 3 + 4".to_string();
-    h.edit(10004, &"We are all living in a simulation".to_string());
+    h.edit(10004, "We are all living in a simulation");
     file[10004] = "We are all living in a simulation".to_string();
     for i in 1..10000 {
         h.edit(i, &file[i+1]);
@@ -133,7 +132,7 @@ fn benchmark() {
     for (mut y, line) in file.iter().skip(9996).take(7).enumerate() {
         y += 9996;
         print!("{: <3} |", y);
-        for token in h.line(y, &line) {
+        for token in h.line(y, line) {
             match token {
                 TokOpt::Some(text, kind) => print!("{}{text}{}", colour(&kind), Fg::Reset),
                 TokOpt::None(text) => print!("{text}"),

@@ -1,9 +1,8 @@
-use unicode_width::UnicodeWidthStr;
 pub use regex::Regex;
 use std::collections::HashMap;
 use std::ops::Range;
-use std::cmp::Ordering;
-use char_index::IndexedChars;
+use unicode_width::UnicodeWidthStr;
+
 use nohash_hasher::NoHashHasher;
 use std::hash::BuildHasherDefault;
 use std::sync::OnceLock;
@@ -48,7 +47,7 @@ pub enum AtomKind {
     InterpolateEnd,
 }
 
-/// An atom is a portion of text within a document that is significant. 
+/// An atom is a portion of text within a document that is significant.
 /// An atom only covers one line.
 /// Atoms cover keywords as well as start and end indicators for bounded tokens
 /// E.g., in a string, the atoms would be the starting " and the ending "
@@ -113,8 +112,7 @@ pub enum TokOpt {
 impl TokOpt {
     /// Works out if this token is empty, and thus redundant
     pub fn is_empty(&self) -> bool {
-        let (TokOpt::Some(text, _) | TokOpt::None(text)) = self;
-        text.len() == 0
+        self.text().is_empty()
     }
 
     /// Finds the text of a tokopt
@@ -129,74 +127,68 @@ impl TokOpt {
         text
     }
 
-    /// This will remove the first character from the end of this token
+    /// Removes the first character and pads any remaining columns it occupied.
     pub fn nibble_front(&mut self, tab_width: usize) -> Option<char> {
-        let (TokOpt::Some(text, _) | TokOpt::None(text)) = self;
-        let ch = text.chars().nth(0)?;
-        text.remove(0);
-        let wid = width(&ch.to_string(), tab_width);
-        if wid > 1 {
-            *text = format!("{}{text}", " ".repeat(wid.saturating_sub(1)));
-        }
+        let text = self.text_mut();
+        let ch = text.chars().next()?;
+        let padding = char_width(ch, tab_width).saturating_sub(1);
+        text.replace_range(..ch.len_utf8(), &" ".repeat(padding));
         Some(ch)
     }
 
-    /// This will remove the last character from the end of this token
+    /// Removes the last character and pads any remaining columns it occupied.
     pub fn nibble_back(&mut self, tab_width: usize) -> Option<char> {
-        let (TokOpt::Some(text, _) | TokOpt::None(text)) = self;
-        let ch = text.chars().last()?;
-        text.pop();
-        let wid = width(&ch.to_string(), tab_width);
-        if wid > 1 {
-            *text = format!("{text}{}", " ".repeat(wid.saturating_sub(1)));
-        }
+        let text = self.text_mut();
+        let ch = text.pop()?;
+        let padding = char_width(ch, tab_width).saturating_sub(1);
+        text.extend(std::iter::repeat_n(' ', padding));
         Some(ch)
     }
 
     pub fn skip(&mut self, idx: usize, tab_width: usize) {
-        let mut at_disp = 0;
-        let mut at_char = 0;
-        let mut padding = 0;
-        for i in self.text().chars() {
-            match at_disp.cmp(&idx) {
-                // Exactly at index, skip up to this point
-                Ordering::Equal => break,
-                // We skipped too much, indicating that padding is needed
-                Ordering::Greater => {
-                    padding = at_disp - idx;
-                    break;
-                }
-                _ => {
-                    at_disp += width(&i.to_string(), tab_width);
-                    at_char += 1;
-                }
-            }
+        let text = self.text_mut();
+        let (byte, partial) = display_boundary(text, idx, tab_width);
+        if partial == 0 {
+            text.drain(..byte);
+        } else {
+            let ch = text[byte..].chars().next().expect("partial character");
+            let padding = char_width(ch, tab_width) - partial;
+            text.replace_range(..byte + ch.len_utf8(), &" ".repeat(padding));
         }
-        *self.text_mut() = " ".repeat(padding) + &self.text().chars().skip(at_char).collect::<String>();
     }
 
     pub fn take(&mut self, idx: usize, tab_width: usize) {
-        let mut at_disp = 0;
-        let mut at_char = 0;
-        let mut padding = 0;
-        for i in self.text().chars() {
-            match at_disp.cmp(&idx) {
-                // Exactly at index, take up to this point
-                Ordering::Equal => break,
-                // We took too much, indicating that padding is needed
-                Ordering::Greater => {
-                    padding = at_disp - idx;
-                    at_char -= 1;
-                    break;
-                }
-                _ => {
-                    at_disp += width(&i.to_string(), tab_width);
-                    at_char += 1;
-                }
-            }
-        }
-        *self.text_mut() = self.text().chars().take(at_char).collect::<String>() + &" ".repeat(padding);
+        let text = self.text_mut();
+        let (byte, partial) = display_boundary(text, idx, tab_width);
+        text.truncate(byte);
+        text.extend(std::iter::repeat_n(' ', partial));
     }
+}
+
+fn char_width(ch: char, tab_width: usize) -> usize {
+    width(ch.encode_utf8(&mut [0; 4]), tab_width)
+}
+
+// Returns a byte boundary and the number of columns to keep from the character at it.
+fn display_boundary(text: &str, mut columns: usize, tab_width: usize) -> (usize, usize) {
+    for (byte, ch) in text.char_indices() {
+        if columns == 0 {
+            return (byte, 0);
+        }
+        let width = char_width(ch, tab_width);
+        if columns < width {
+            return (byte, columns);
+        }
+        columns -= width;
+    }
+    (text.len(), 0)
+}
+
+#[derive(Debug, Clone, Copy)]
+enum TokenizeState {
+    Plain,
+    Bounded(usize),
+    Interpolation(usize),
 }
 
 /// This is the main struct that will highlight your document
@@ -214,9 +206,7 @@ pub struct Highlighter {
     pub tokens: Vec<TokenRef>,
     /// How many spaces a tab character should be
     pub tab_width: usize,
-    /// For purposes of tokenization
-    tokenize_state: Option<usize>,
-    tokenize_interp: bool,
+    tokenize_state: TokenizeState,
 }
 
 impl Highlighter {
@@ -229,8 +219,7 @@ impl Highlighter {
             line_ref: vec![],
             tokens: vec![],
             tab_width,
-            tokenize_state: None,
-            tokenize_interp: false,
+            tokenize_state: TokenizeState::Plain,
         }
     }
 
@@ -238,100 +227,85 @@ impl Highlighter {
     pub fn keyword<S: Into<String>>(&mut self, name: S, exp: &str) {
         let name = name.into();
         let exp = Regex::new(exp).expect("Invalid regex!");
-        self.atom_def.push(AtomDef { name, exp, kind: AtomKind::Keyword, tok: None });
+        self.atom_def.push(AtomDef {
+            name,
+            exp,
+            kind: AtomKind::Keyword,
+            tok: None,
+        });
     }
-    
-    /// Register a new bounded token, with a start and end, 
+
+    /// Register a new bounded token, with a start and end,
     /// e.g. a multiline comment having starting /* and an ending */ to delimit it
     /// The last argument is a boolean
     /// when true, tokens can be escaped with a backslash e.g. "\"" would be a string of a quote
     pub fn bounded<S: Into<String>>(&mut self, name: S, start: S, end: S, escapable: bool) {
         let (name, start, end) = (name.into(), start.into(), end.into());
-        // Gather atom information
-        let start_exp = Regex::new(&start).expect("Invalid start regex");
-        let end_exp = Regex::new(&end).expect("Invalid end regex");
-        let hybrid = start == end;
-        // Register bounded definition
-        let idx = self.bounded_def.len();
-        self.bounded_def.push(BoundedDef { 
-            escapable,
-        });
-        // Register atom definitions
-        if hybrid {
-            self.atom_def.push(AtomDef { 
-                name,
-                exp: start_exp,
-                kind: AtomKind::Hybrid,
-                tok: Some(idx),
-            });
-        } else {
-            self.atom_def.push(AtomDef { 
-                name: name.clone(),
-                exp: start_exp,
-                kind: AtomKind::Start,
-                tok: Some(idx),
-            });
-            self.atom_def.push(AtomDef { 
-                name,
-                exp: end_exp,
-                kind: AtomKind::End,
-                tok: Some(idx),
-            });
-        }
+        self.register_bounded(name, &start, &end, None, escapable);
     }
 
-    /// Register a new interpolatable bounded token, with a start and end, 
-    /// e.g. a string as a bounded token, but allowing substitution between {}
-    /// The last argument is a boolean
-    /// when true, tokens can be escaped with a backslash e.g. "\"" would be a string of a quote
-    pub fn bounded_interp<S: Into<String>>(&mut self, name: S, start: S, end: S, i_start: S, i_end: S, escapable: bool) {
-        let (name, start, end, i_start, i_end) = (name.into(), start.into(), end.into(), i_start.into(), i_end.into());
-        if i_start == i_end { panic!("start and end markers for interpolation must not be equal!"); }
-        // Gather atom information
-        let start_exp = Regex::new(&start).expect("Invalid start regex");
-        let end_exp = Regex::new(&end).expect("Invalid end regex");
-        let hybrid = start == end;
-        let i_start_exp = Regex::new(&i_start).expect("Invalid interpolation start regex");
-        let i_end_exp = Regex::new(&i_end).expect("Invalid interpolation end regex");
-        // Register bounded definition
-        let idx = self.bounded_def.len();
-        self.bounded_def.push(BoundedDef { 
-            escapable,
+    /// Registers a bounded token that can contain interpolated expressions.
+    /// When escapable, a backslash can escape its delimiters.
+    pub fn bounded_interp<S: Into<String>>(
+        &mut self,
+        name: S,
+        start: S,
+        end: S,
+        i_start: S,
+        i_end: S,
+        escapable: bool,
+    ) {
+        let (name, start, end, i_start, i_end) = (
+            name.into(),
+            start.into(),
+            end.into(),
+            i_start.into(),
+            i_end.into(),
+        );
+        assert!(
+            i_start != i_end,
+            "start and end markers for interpolation must not be equal"
+        );
+        self.register_bounded(name, &start, &end, Some((&i_start, &i_end)), escapable);
+    }
+
+    fn register_bounded(
+        &mut self,
+        name: String,
+        start: &str,
+        end: &str,
+        interpolation: Option<(&str, &str)>,
+        escapable: bool,
+    ) {
+        let start_exp = Regex::new(start).expect("Invalid start regex");
+        let end_exp = (start != end).then(|| Regex::new(end).expect("Invalid end regex"));
+        let interpolation = interpolation.map(|(start, end)| {
+            (
+                Regex::new(start).expect("Invalid interpolation start regex"),
+                Regex::new(end).expect("Invalid interpolation end regex"),
+            )
         });
-        // Register atom definitions
-        if hybrid {
-            self.atom_def.push(AtomDef { 
+
+        let id = self.bounded_def.len();
+        self.bounded_def.push(BoundedDef { escapable });
+        let mut register = |kind, exp| {
+            self.atom_def.push(AtomDef {
                 name: name.clone(),
-                exp: start_exp,
-                kind: AtomKind::Hybrid,
-                tok: Some(idx),
+                kind,
+                tok: Some(id),
+                exp,
             });
+        };
+        if let Some(end_exp) = end_exp {
+            register(AtomKind::Start, start_exp);
+            register(AtomKind::End, end_exp);
         } else {
-            self.atom_def.push(AtomDef { 
-                name: name.clone(),
-                exp: start_exp,
-                kind: AtomKind::Start,
-                tok: Some(idx),
-            });
-            self.atom_def.push(AtomDef { 
-                name: name.clone(),
-                exp: end_exp,
-                kind: AtomKind::End,
-                tok: Some(idx),
-            });
+            register(AtomKind::Hybrid, start_exp);
         }
-        self.atom_def.push(AtomDef { 
-            name: name.clone(),
-            exp: i_start_exp,
-            kind: AtomKind::InterpolateStart,
-            tok: Some(idx),
-        });
-        self.atom_def.push(AtomDef { 
-            name: name.clone(),
-            exp: i_end_exp,
-            kind: AtomKind::InterpolateEnd,
-            tok: Some(idx),
-        });
+        if let Some((start, end)) = interpolation {
+            register(AtomKind::InterpolateStart, start);
+            register(AtomKind::InterpolateEnd, end);
+        }
     }
 
     /// Do an initial pass on a vector of lines.
@@ -349,7 +323,7 @@ impl Highlighter {
         // Atomize this line
         self.atoms.push(self.atomize(line));
         self.line_ref.push(vec![]);
-        self.tokenize_line(self.atoms.len().saturating_sub(1));
+        self.tokenize_line(self.atoms.len() - 1);
     }
 
     /// Once you have called the run or append methods, you can use this function
@@ -357,60 +331,64 @@ impl Highlighter {
     ///
     /// # Example
     /// ```
-    /// let highlighter = Highlighter::new(4); // Tab ('\t') has a display width of 4
+    /// use synoptic::Highlighter;
+    /// let mut highlighter = Highlighter::new(4); // Tab ('\t') has a display width of 4
     /// highlighter.keyword("kw", "keyword"); // All occurances of "keyword" will be classed as a token of "kw"
-    /// highlighter.run(vec![
-    ///     "this is a keyword".to_string(), 
+    /// highlighter.run(&[
+    ///     "this is a keyword".to_string(),
     ///     "second line!".to_string()
     /// ]);
     /// // Get the TokOpt for the first line
-    /// highlighter.line(0, &"this is a keyword".to_string())
+    /// highlighter.line(0, "this is a keyword");
     /// // Get the TokOpt for the second line
-    /// highlighter.line(1, &"second line!".to_string())
+    /// highlighter.line(1, "second line!");
     /// ```
     pub fn line(&self, y: usize, line: &str) -> Vec<TokOpt> {
-        let line = line.replace("\t", &" ".repeat(self.tab_width));
-        let len = line.chars().count();
-        let mut result = vec![];
-        let mut registry: HashMap<usize, (usize, &TokenRef)> = HashMap::default();
-        // Create token registry for this line
-        for token in self.line_ref[y].iter().map(|t| &self.tokens[*t]) {
-            match token {
-                // Register bounded token
-                TokenRef::Bounded { start, end, .. } => {
-                    let start = if start.y != y { 0 } else { self.atoms[start.y][start.x].x.start };
-                    let end = end.clone()
-                        .map(|end| if end.y != y { len } else { self.atoms[end.y][end.x].x.end })
-                        .unwrap_or(len);
-                    registry.insert(start, (end, token));
-                }
-                // Register keyword token
-                TokenRef::Keyword { atom, .. } => {
-                    //println!("{:?}", self.atoms);
-                    let start = self.atoms[atom.y][atom.x].x.start;
-                    let end = self.atoms[atom.y][atom.x].x.end;
-                    registry.insert(start, (end, token));
-                }
-            }
-        }
-        // Process tokens into TokOpt format
+        let expanded;
+        let line = if line.contains('\t') {
+            expanded = line.replace('\t', &" ".repeat(self.tab_width));
+            &expanded
+        } else {
+            line
+        };
+        let mut result = Vec::new();
         let mut chars = line.chars();
-        let mut x = 0;
-        while x < len {
-            if let Some((end, TokenRef::Bounded { name, .. } | TokenRef::Keyword { name, .. })) = registry.get(&x) {
-                // Process token
-                let text = chars.by_ref().take(end - x).collect::<String>();
-                result.push(TokOpt::Some(text, name.clone()));
-                x = *end;
-            } else {
-                // Process plain text
-                if let Some(TokOpt::None(s)) = result.last_mut() {
-                    s.push(chars.next().unwrap());
-                } else {
-                    result.push(TokOpt::None(chars.next().unwrap().to_string()));
+        let mut cursor = 0;
+
+        for &token in &self.line_ref[y] {
+            let (name, start, end) = match &self.tokens[token] {
+                TokenRef::Keyword { name, atom } => {
+                    let range = &self.atoms[atom.y][atom.x].x;
+                    (name, range.start, range.end)
                 }
-                x += 1;
+                TokenRef::Bounded { name, start, end } => {
+                    let start = if start.y == y {
+                        self.atoms[y][start.x].x.start
+                    } else {
+                        0
+                    };
+                    let end = end
+                        .as_ref()
+                        .filter(|end| end.y == y)
+                        .map_or(usize::MAX, |end| self.atoms[y][end.x].x.end);
+                    (name, start, end)
+                }
+            };
+            if start > cursor {
+                let plain: String = chars.by_ref().take(start - cursor).collect();
+                if !plain.is_empty() {
+                    result.push(TokOpt::None(plain));
+                }
             }
+            let text: String = chars.by_ref().take(end - start).collect();
+            if !text.is_empty() {
+                result.push(TokOpt::Some(text, name.clone()));
+            }
+            cursor = end;
+        }
+        let rest: String = chars.collect();
+        if !rest.is_empty() {
+            result.push(TokOpt::None(rest));
         }
         result
     }
@@ -418,28 +396,23 @@ impl Highlighter {
     /// Whenever a character is deleted or inserted on a line,
     /// call this function to update any tokens.
     pub fn edit(&mut self, y: usize, line: &str) {
-        let old_atoms = self.atoms[y].clone();
-        // Update the atoms on this line
-        self.atoms[y] = self.atomize(line);
-        // Determine whether tokenisation is necessary by checking atomic changes
-        if self.retokenization_needed(&old_atoms, &self.atoms[y]) {
+        let new_atoms = self.atomize(line);
+        let old_atoms = std::mem::replace(&mut self.atoms[y], new_atoms);
+        let new_atoms = &self.atoms[y];
+
+        // Token references survive shifts as long as the same atoms are selected.
+        let same_atoms = old_atoms.len() == new_atoms.len()
+            && old_atoms.iter().zip(new_atoms).all(|(old, new)| {
+                old.name == new.name
+                    && old.kind == new.kind
+                    && old.tok == new.tok
+                    && old.backslashed == new.backslashed
+            });
+        if !same_atoms
+            || (old_atoms != *new_atoms && (has_overlaps(&old_atoms) || has_overlaps(new_atoms)))
+        {
             self.tokenize();
         }
-    }
-
-    /// Takes two lists of atoms and determines if retokenization is required in the first place
-    /// This method will ignore index (as this is expected to change when editing)
-    /// Has been shown to make editing events 500x faster to apply (where no atoms are modified)
-    fn retokenization_needed(&self, old: &[Atom], new: &Vec<Atom>) -> bool {
-        // List lengths differ => atoms have been added or deleted
-        if old.len() != new.len() { return true; }
-        for (o, n) in old.iter().zip(new) {
-            // If there is ever ANY discrepancy between atoms, we must retokenize
-            if !(o.name == n.name && o.kind == n.kind && o.tok == n.tok && o.backslashed == n.backslashed) {
-                return true;
-            }
-        }
-        false
     }
 
     /// Whenever a line is inserted into the document,
@@ -458,172 +431,135 @@ impl Highlighter {
 
     /// This process will turn a line into a vector of atoms
     fn atomize(&self, line: &str) -> Vec<Atom> {
-        let line = IndexedChars::new(line);
-        let mut atoms = vec![];
-        // For each atom definition
+        let direct_offsets = line.is_ascii() && (self.tab_width == 1 || !line.contains('\t'));
+        let mut mapping = None;
+        let mut atoms = Vec::new();
         for def in &self.atom_def {
-            let occurances = find_all(&def.exp, line.as_str(), self.tab_width);
-            // Register all occurances of any atom
-            for x in occurances {
-                if !x.is_empty() {
-                    // Work out how many backslashes there are behind this atom (for escaping)
-                    let mut backslash_count = 0;
-                    let range = (0..x.start).rev();
-                    for idx in range {
-                        if let Some('\\') = line.get_char(idx) {
-                            backslash_count += 1;
-                        } else {
-                            break;
-                        }
-                    }
-                    // Push out the atom
-                    atoms.push(Atom {
-                        kind: def.kind.clone(),
-                        name: def.name.clone(),
-                        tok: def.tok,
-                        // An odd number of backslashes = escaped
-                        backslashed: backslash_count % 2 != 0,
-                        x,
-                    });
+            for matched in regex_matches(&def.exp, line).filter(|matched| !matched.is_empty()) {
+                let x = if direct_offsets {
+                    matched.range()
+                } else {
+                    let mapping =
+                        mapping.get_or_insert_with(|| create_mapping(line, self.tab_width));
+                    mapping[&matched.start()]..mapping[&matched.end()]
+                };
+                if x.is_empty() {
+                    continue;
                 }
+                // Escape detection uses source bytes, before tab expansion.
+                let backslashes = line.as_bytes()[..matched.start()]
+                    .iter()
+                    .rev()
+                    .take_while(|&&byte| byte == b'\\')
+                    .count();
+                atoms.push(Atom {
+                    name: def.name.clone(),
+                    kind: def.kind.clone(),
+                    tok: def.tok,
+                    x,
+                    backslashed: backslashes % 2 != 0,
+                });
             }
         }
-        // Order them based on start index
-        atoms.sort_by(|a, b| a.x.start.cmp(&b.x.start));
+        // Keep registration order for matches starting at the same position.
+        atoms.sort_by_key(|atom| atom.x.start);
         atoms
     }
 
     fn tokenize(&mut self) {
-        self.tokenize_state = None;
-        self.tokenize_interp = false;
-        self.line_ref = vec![];
-        self.atoms.iter().enumerate().for_each(|_| self.line_ref.push(vec![]));
-        self.tokens = vec![];
+        self.tokenize_state = TokenizeState::Plain;
+        self.tokens.clear();
+        self.line_ref.resize_with(self.atoms.len(), Vec::new);
+        self.line_ref.iter_mut().for_each(Vec::clear);
         for y in 0..self.atoms.len() {
             self.tokenize_line(y);
         }
     }
 
     fn tokenize_line(&mut self, y: usize) {
-        let line_ref = self.line_ref.get_mut(y).unwrap();
+        use AtomKind::*;
+        use TokenizeState::*;
+
+        let line_ref = &mut self.line_ref[y];
+        if matches!(self.tokenize_state, Bounded(_)) {
+            line_ref.push(self.tokens.len() - 1);
+        }
+
         let mut at_x = 0;
-        let atoms = &self.atoms[y];
-        for (x, atom) in atoms.iter().enumerate() {
-            if atom.x.start < at_x { continue; }
-            // Work out if this atom is to be ignored (due to escaping)
-            if let Atom { tok: Some(t), backslashed, .. } = atom {
-                if self.bounded_def[*t].escapable && *backslashed {
+        for (x, atom) in self.atoms[y].iter().enumerate() {
+            if atom.x.start < at_x
+                || (atom.backslashed && atom.tok.is_some_and(|id| self.bounded_def[id].escapable))
+            {
+                continue;
+            }
+            let loc = Loc { y, x };
+            let token = match (self.tokenize_state, &atom.kind, atom.tok) {
+                (Plain | Interpolation(_), Keyword, _) => TokenRef::Keyword {
+                    name: atom.name.clone(),
+                    atom: loc,
+                },
+                (Plain, Start | Hybrid, Some(id))
+                | (Interpolation(id), InterpolateEnd, Some(_))
+                    if atom.tok == Some(id) =>
+                {
+                    self.tokenize_state = Bounded(id);
+                    TokenRef::Bounded {
+                        name: atom.name.clone(),
+                        start: loc,
+                        end: None,
+                    }
+                }
+                (Bounded(id), End | Hybrid | InterpolateStart, Some(delimiter))
+                    if id == delimiter =>
+                {
+                    let Some(TokenRef::Bounded { end, .. }) = self.tokens.last_mut() else {
+                        unreachable!("an active bounded token must have an open segment");
+                    };
+                    *end = Some(loc);
+                    self.tokenize_state = if atom.kind == InterpolateStart {
+                        Interpolation(id)
+                    } else {
+                        Plain
+                    };
+                    at_x = atom.x.end;
                     continue;
                 }
-            }
-            // Continue tokenising...
-            match atom {
-                Atom { name, kind: AtomKind::Keyword, .. } => {
-                    if self.tokenize_state.is_none() || self.tokenize_interp {
-                        self.tokens.push(TokenRef::Keyword {
-                            name: name.clone(),
-                            atom: Loc { y, x },
-                        });
-                        line_ref.push(self.tokens.len().saturating_sub(1));
-                        at_x = atom.x.end;
-                    }
-                }
-                Atom { name, kind: AtomKind::Start, tok, .. } => {
-                    if self.tokenize_interp { continue; }
-                    if self.tokenize_state.is_none() {
-                        self.tokenize_state = *tok;
-                        self.tokens.push(TokenRef::Bounded {
-                            name: name.clone(),
-                            start: Loc { y, x },
-                            end: None,
-                        });
-                        at_x = atom.x.end;
-                    }
-                }
-                Atom { kind: AtomKind::End, tok, .. } => {
-                    if self.tokenize_interp { continue; }
-                    if self.tokenize_state == *tok {
-                        self.tokenize_state = None;
-                        if let TokenRef::Bounded { end, .. } = self.tokens.last_mut().unwrap() {
-                            *end = Some(Loc { y, x });
-                            at_x = atom.x.end;
-                        }
-                        line_ref.push(self.tokens.len().saturating_sub(1));
-                    }
-                }
-                Atom { name, kind: AtomKind::Hybrid, tok, .. } => {
-                    if self.tokenize_interp { continue; }
-                    if self.tokenize_state.is_none() {
-                        // Start registering token
-                        self.tokenize_state = *tok;
-                        self.tokens.push(TokenRef::Bounded {
-                            name: name.clone(),
-                            start: Loc { y, x },
-                            end: None,
-                        });
-                        at_x = atom.x.end;
-                    } else if self.tokenize_state == *tok {
-                        // Stop registering token
-                        self.tokenize_state = None;
-                        if let TokenRef::Bounded { end, .. } = self.tokens.last_mut().unwrap() {
-                            *end = Some(Loc { y, x });
-                            at_x = atom.x.end;
-                        }
-                        line_ref.push(self.tokens.len().saturating_sub(1));
-                    }
-                }
-                Atom { kind: AtomKind::InterpolateStart, tok, .. } => {
-                    if self.tokenize_state == *tok {
-                        // End the current token
-                        if let TokenRef::Bounded { end, .. } = self.tokens.last_mut().unwrap() {
-                            *end = Some(Loc { y, x });
-                            at_x = atom.x.end;
-                        }
-                        line_ref.push(self.tokens.len().saturating_sub(1));
-                        // Register interpolation
-                        self.tokenize_interp = true;
-                    }
-                }
-                Atom { name, kind: AtomKind::InterpolateEnd, tok, .. } => {
-                    if self.tokenize_state == *tok {
-                        // Stop interpolating
-                        self.tokenize_interp = false;
-                        // Resume capturing the outer token
-                        self.tokens.push(TokenRef::Bounded {
-                            name: name.clone(),
-                            start: Loc { y, x },
-                            end: None,
-                        });
-                        at_x = atom.x.end;
-                    }
-                }
-            }
-            if self.tokenize_state.is_some() {
-                line_ref.push(self.tokens.len().saturating_sub(1));
-            }
+                _ => continue,
+            };
+            line_ref.push(self.tokens.len());
+            self.tokens.push(token);
+            at_x = atom.x.end;
         }
-        if self.tokenize_state.is_some() {
-            line_ref.push(self.tokens.len().saturating_sub(1));
-        }
-        line_ref.dedup();
     }
 }
 
-/// This will find all occurances of a string in a document (and return character indices)
+fn has_overlaps(atoms: &[Atom]) -> bool {
+    atoms.windows(2).any(|pair| pair[0].x.end > pair[1].x.start)
+}
+
+/// Finds regex matches and returns their character ranges after tab expansion.
+/// Uses the last participating capture group, or the whole match.
 pub fn find_all(exp: &Regex, target: &str, tab_width: usize) -> Vec<Range<usize>> {
     let mapping = create_mapping(target, tab_width);
-    exp.captures_iter(target)
-        // Get last capture
-        .map(|c| c.iter().flatten().collect::<Vec<_>>())
-        .map(|mut c| c.pop().unwrap())
-        // Extract end and start values
-        .map(|m| mapping[&m.start()]..mapping[&m.end()])
+    regex_matches(exp, target)
+        .map(|matched| mapping[&matched.start()]..mapping[&matched.end()])
         .collect()
 }
 
+fn regex_matches<'a>(exp: &'a Regex, target: &'a str) -> impl Iterator<Item = regex::Match<'a>> {
+    exp.captures_iter(target).filter_map(|captures| {
+        (0..captures.len())
+            .rev()
+            .find_map(|group| captures.get(group))
+    })
+}
+
 /// HashMap<byte_idx, char_idx>
-pub fn create_mapping(target: &str, tab_width: usize) -> HashMap::<usize, usize, BuildHasherDefault<NoHashHasher<usize>>> {
-    let mut result: HashMap::<usize, usize, BuildHasherDefault<NoHashHasher<usize>>> =
+pub fn create_mapping(
+    target: &str,
+    tab_width: usize,
+) -> HashMap<usize, usize, BuildHasherDefault<NoHashHasher<usize>>> {
+    let mut result: HashMap<usize, usize, BuildHasherDefault<NoHashHasher<usize>>> =
         HashMap::with_capacity_and_hasher(target.len(), BuildHasherDefault::default());
     result.insert(0, 0);
     let mut acc_byte = 0;
@@ -643,96 +579,70 @@ pub fn width(st: &str, tab_width: usize) -> usize {
     (st.width() + tabs * tab_width).saturating_sub(tabs)
 }
 
-
-/// Trim utility function to trim down a line of tokens to offset text
+/// Trims the first `start` display columns using a tab width of four.
 pub fn trim(input: &[TokOpt], start: usize) -> Vec<TokOpt> {
-    let mut opt: Vec<TokOpt> = input.to_vec();
-    let mut total_width = 0;
-    for i in &opt {
-        let (TokOpt::Some(txt, _) | TokOpt::None(txt)) = i;
-        total_width += txt.len();
+    if start == 0 {
+        return input.to_vec();
     }
-    let width = total_width.saturating_sub(start);
-    while total_width != width {
-        if let Some(token) = opt.get_mut(0) {
-            token.nibble_front(4);
-            total_width -= 1;
-            if token.is_empty() {
-                opt.remove(0);
-            }
-        } else {
-            break;
-        }
-    }
-    opt
+    let Some((index, offset)) = find_tok_index(input, start, 4) else {
+        return Vec::new();
+    };
+    let mut result = input[index..].to_vec();
+    result[0].skip(offset, 4);
+    result
 }
 
-/// Trim utility function to trim down a line of tokens to offset text (with length)
+/// Returns a window of display columns, padding with plain spaces as needed.
 pub fn trim_fit(input: &[TokOpt], start: usize, length: usize, tab_width: usize) -> Vec<TokOpt> {
-    // Form a vector of tokens
-    let mut opt: Vec<TokOpt> = input.to_vec();
-    // (1) Find the location of the starting point
-    let start_idx = find_tok_index(input, start, tab_width);
-	// (2) Find the location of the ending point
-    let end_idx = find_tok_index(input, start + length, tab_width);
-    // Trim off start token (ahead of time)
-    if let Some((start_tok, start_rel)) = start_idx {
-        opt.get_mut(start_tok).unwrap().skip(start_rel, tab_width);
+    if length == 0 {
+        return Vec::new();
     }
-    // Trim off end token (ahead of time)
-    if let Some((end_tok, mut end_rel)) = end_idx {
-        if start_idx.unwrap().0 == end_tok {
-            // Same token for start and end! Adjust (to account for start trim)
-            end_rel -= start_idx.unwrap().1;
-        }
-        opt.get_mut(end_tok).unwrap().take(end_rel, tab_width);
-	}
-    // Blitz all tokens firmly behind start
-	if let Some((start_tok, _)) = start_idx {
-        opt.drain(..start_tok);
-    }
-    // Blitz all tokens firmly ahead of length
-    if let Some((mut end_tok, _)) = end_idx {
-        if let Some((start_tok, _)) = start_idx {
-            // Adjust end_tok after draining of start tokens
-            end_tok -= start_tok;
-        }
-        if end_tok + 1 < opt.len() {
-            opt.drain(end_tok + 1..);
+
+    let mut result = Vec::new();
+    if let Some((first, offset)) = find_tok_index(input, start, tab_width) {
+        let end = find_tok_index(input, start.saturating_add(length), tab_width);
+        let stop = end.map_or(input.len(), |(index, offset)| {
+            index + usize::from(offset != 0)
+        });
+        result.extend_from_slice(&input[first..stop]);
+        result[0].skip(offset, tab_width);
+        if let Some((last, end_offset)) = end.filter(|&(_, offset)| offset != 0) {
+            let end_offset = if first == last {
+                end_offset - offset
+            } else {
+                end_offset
+            };
+            result[last - first].take(end_offset, tab_width);
         }
     }
-    // If we can't satisfy start or end, then just return empty handed
-    if start_idx.is_none() && end_idx.is_none() {
-        opt = vec![];
-    }
-    // Apply padding if applicable
-    let mut total_width: usize = opt.iter().map(|tok| width(tok.text(), tab_width)).sum();
-    while total_width < length {
-        if let Some(TokOpt::None(text)) = opt.last_mut() {
-            *text += " ";
-            total_width += 1;
+
+    let actual_width: usize = result
+        .iter()
+        .map(|token| width(token.text(), tab_width))
+        .sum();
+    let padding = length.saturating_sub(actual_width);
+    if padding > 0 {
+        if let Some(TokOpt::None(text)) = result.last_mut() {
+            text.extend(std::iter::repeat_n(' ', padding));
         } else {
-            // No tokens left, discontinue
-            opt.push(TokOpt::None("".to_string()));
+            result.push(TokOpt::None(" ".repeat(padding)));
         }
     }
-    // Return the result
-    opt
+    result
 }
 
-/// Find the token index within a tokopt given a display index
-/// Returns (token_index, index_within_that_token)
-pub fn find_tok_index(input: &[TokOpt], disp_idx: usize, tab_width: usize) -> Option<(usize, usize)> {
-    let mut total_width = 0;
-    for (idx, token) in input.iter().enumerate() {
-        let this_width = width(token.text(), tab_width);
-        total_width += this_width;
-        // Check if we've passed the display index
-        if total_width > disp_idx {
-            // We have, this token contains disp_idx, work out relative idx
-            let rel_idx = this_width - (total_width - disp_idx);
-            return Some((idx, rel_idx));
+/// Returns the token index and relative display column at `disp_idx`.
+pub fn find_tok_index(
+    input: &[TokOpt],
+    mut disp_idx: usize,
+    tab_width: usize,
+) -> Option<(usize, usize)> {
+    for (index, token) in input.iter().enumerate() {
+        let token_width = width(token.text(), tab_width);
+        if disp_idx < token_width {
+            return Some((index, disp_idx));
         }
+        disp_idx -= token_width;
     }
     None
 }
