@@ -1,4 +1,4 @@
-use synoptic::{Highlighter, TokOpt, trim_fit};
+use synoptic::TokOpt;
 use lliw::Fg;
 
 pub static CODE: &str = r#"f"""#;

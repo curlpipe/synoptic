@@ -125,13 +125,13 @@ impl TokOpt {
 
     /// Finds the text of a tokopt (mutable)
     pub fn text_mut(&mut self) -> &mut String {
-        let (TokOpt::Some(ref mut text, _) | TokOpt::None(ref mut text)) = self;
+        let (TokOpt::Some(text, _) | TokOpt::None(text)) = self;
         text
     }
 
     /// This will remove the first character from the end of this token
     pub fn nibble_front(&mut self, tab_width: usize) -> Option<char> {
-        let (TokOpt::Some(ref mut text, _) | TokOpt::None(ref mut text)) = self;
+        let (TokOpt::Some(text, _) | TokOpt::None(text)) = self;
         let ch = text.chars().nth(0)?;
         text.remove(0);
         let wid = width(&ch.to_string(), tab_width);
@@ -143,7 +143,7 @@ impl TokOpt {
 
     /// This will remove the last character from the end of this token
     pub fn nibble_back(&mut self, tab_width: usize) -> Option<char> {
-        let (TokOpt::Some(ref mut text, _) | TokOpt::None(ref mut text)) = self;
+        let (TokOpt::Some(text, _) | TokOpt::None(text)) = self;
         let ch = text.chars().last()?;
         text.pop();
         let wid = width(&ch.to_string(), tab_width);
@@ -404,7 +404,7 @@ impl Highlighter {
                 x = *end;
             } else {
                 // Process plain text
-                if let Some(TokOpt::None(ref mut s)) = result.last_mut() {
+                if let Some(TokOpt::None(s)) = result.last_mut() {
                     s.push(chars.next().unwrap());
                 } else {
                     result.push(TokOpt::None(chars.next().unwrap().to_string()));
@@ -544,7 +544,7 @@ impl Highlighter {
                     if self.tokenize_interp { continue; }
                     if self.tokenize_state == *tok {
                         self.tokenize_state = None;
-                        if let TokenRef::Bounded { ref mut end, .. } = self.tokens.last_mut().unwrap() {
+                        if let TokenRef::Bounded { end, .. } = self.tokens.last_mut().unwrap() {
                             *end = Some(Loc { y, x });
                             at_x = atom.x.end;
                         }
@@ -565,7 +565,7 @@ impl Highlighter {
                     } else if self.tokenize_state == *tok {
                         // Stop registering token
                         self.tokenize_state = None;
-                        if let TokenRef::Bounded { ref mut end, .. } = self.tokens.last_mut().unwrap() {
+                        if let TokenRef::Bounded { end, .. } = self.tokens.last_mut().unwrap() {
                             *end = Some(Loc { y, x });
                             at_x = atom.x.end;
                         }
@@ -575,7 +575,7 @@ impl Highlighter {
                 Atom { kind: AtomKind::InterpolateStart, tok, .. } => {
                     if self.tokenize_state == *tok {
                         // End the current token
-                        if let TokenRef::Bounded { ref mut end, .. } = self.tokens.last_mut().unwrap() {
+                        if let TokenRef::Bounded { end, .. } = self.tokens.last_mut().unwrap() {
                             *end = Some(Loc { y, x });
                             at_x = atom.x.end;
                         }
@@ -708,7 +708,7 @@ pub fn trim_fit(input: &[TokOpt], start: usize, length: usize, tab_width: usize)
     // Apply padding if applicable
     let mut total_width: usize = opt.iter().map(|tok| width(tok.text(), tab_width)).sum();
     while total_width < length {
-        if let Some(TokOpt::None(ref mut text)) = opt.last_mut() {
+        if let Some(TokOpt::None(text)) = opt.last_mut() {
             *text += " ";
             total_width += 1;
         } else {

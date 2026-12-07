@@ -1,8 +1,8 @@
 [package]
 name = "synoptic"
 authors = ["curlpipe <11898833+curlpipe@users.noreply.github.com>"]
-version = "2.2.9"
-edition = "2021"
+version = "3.0.0"
+edition = "2024"
 license = "MIT"
 description = "A simple, low-level, syntax highlighting library with unicode support"
 repository = "https://github.com/curlpipe/synoptic"
