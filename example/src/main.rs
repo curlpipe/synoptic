@@ -134,6 +134,18 @@ fn benchmark() {
             std::hint::black_box(&h.tokens);
         });
     }
+
+    // Exercise state convergence while a bounded token still spans the rest of the file.
+    let mut comment = vec!["comment body".to_owned(); file.len()];
+    comment[0] = "/*".to_owned();
+    comment.last_mut().unwrap().push_str(" */");
+    h.run(&comment);
+    measure("edit inside comment", 100, || {
+        h.edit(1, std::hint::black_box("let value = compute(42);"));
+        std::hint::black_box(&h.tokens);
+        h.edit(1, std::hint::black_box(&comment[1]));
+        std::hint::black_box(&h.tokens);
+    });
 }
 
 fn measure(label: &str, iterations: u32, mut operation: impl FnMut()) {
