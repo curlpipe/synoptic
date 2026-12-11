@@ -339,7 +339,12 @@ impl Highlighter {
 
     /// Whenever a character is deleted or inserted on a line,
     /// call this function to update any tokens.
+    /// Rows outside the highlighted buffer are ignored.
     pub fn edit(&mut self, y: usize, line: &str) {
+        if y >= self.atoms.len() {
+            return;
+        }
+
         Self::atomize_into(
             &self.atom_def,
             self.tab_width,
