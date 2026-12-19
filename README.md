@@ -28,7 +28,7 @@ Despite its disadvantages, if you just want a simple syntax highlighter with no 
 Just add it to your `Cargo.toml`:
 ```toml
 [dependencies]
-synoptic = "2"
+synoptic = "3"
 ```
 
 - Construct a `Highlighter` instance
@@ -38,21 +38,37 @@ synoptic = "2"
 
 ## Built-in languages
 
-You can also use some provided syntax highlighters for various popular languages using the `from_extension` function.
-There is highly likely to be inconsistencies in the existing rules, please do open an issue if you spot any.
+Call `synoptic::from_extension("ts", 4)` to create a TypeScript highlighter with a tab width of four. Pass the extension without its leading dot. Matching is case-insensitive. For filenames such as `Dockerfile`, `Makefile`, and `CMakeLists.txt`, pass the full filename. Unknown extensions return a highlighter with no rules.
 
-Currently, synoptic includes
+| Languages | Extensions and aliases |
+| --- | --- |
+| Assembly, Rust, Go, Zig and ZON | `asm`, `s`, `rs`, `go`, `zig`, `zon` |
+| C, C++, C#, Objective-C and Objective-C++ | `c`, `h`, `cpp`, `hpp`, `c++`, `cxx`, `cc`, `hh`, `hxx`, `ixx`, `cs`, `csproj`, `objc`, `mm` |
+| Java, Kotlin, Scala, Groovy, Visual Basic and F# | `java`, `class`, `kt`, `kts`, `scala`, `sc`, `groovy`, `gradle`, `gvy`, `vb`, `fs`, `fsi`, `fsx` |
+| Python, Ruby, Lua and Perl | `py`, `pyw`, `pyi`, `rb`, `ruby`, `rake`, `gemspec`, `lua`, `cgi`, `pm`, `perl`, `pod` |
+| Swift, Dart, Elixir, Clojure and EDN | `swift`, `dart`, `ex`, `exs`, `clj`, `cljs`, `cljc`, `edn` |
+| MATLAB, R, Julia, Haskell, OCaml and Prolog | `m`, `r`, `rproj`, `jl`, `hs`, `ml`, `mli`, `pl`, `prolog` |
+| HTML, CSS, JavaScript, TypeScript and PHP | `html`, `htm`, `xhtml`, `css`, `js`, `mjs`, `cjs`, `jsx`, `ts`, `tsx`, `mts`, `cts`, `php` |
+| GraphQL, SQL and Solidity | `graphql`, `gql`, `sql`, `sqlproj`, `sol` |
+| Markdown, LaTeX, JSON, YAML, TOML, XML and CSV | `md`, `markdown`, `mdown`, `tex`, `json`, `yaml`, `yml`, `toml`, `xml`, `csv` |
+| Bash, Nushell and PowerShell | `sh`, `bash`, `bash_profile`, `bashrc`, `nu`, `ps1`, `psm1`, `psd1` |
+| HCL and Terraform, Dockerfile, Makefile and diff | `hcl`, `tf`, `tfvars`, `dockerfile`, `containerfile`, `makefile`, `gnumakefile`, `mk`, `diff`, `patch` |
+| Fortran, Ada, Nim, Crystal, D and V | `f`, `for`, `ftn`, `f77`, `f90`, `f95`, `f03`, `f08`, `f18`, `adb`, `ads`, `ada`, `nim`, `nims`, `nimble`, `cr`, `crystal`, `d`, `di`, `vlang`, `vsh` |
+| Verilog and SystemVerilog | `v`, `vh`, `sv`, `svh` |
+| Erlang, Tcl, Common Lisp, Scheme, Racket and Elm | `erl`, `hrl`, `escript`, `tcl`, `tk`, `lisp`, `lsp`, `cl`, `asd`, `scm`, `ss`, `sld`, `rkt`, `rktd`, `elm` |
+| CMake, Nix and Protocol Buffers | `cmake`, `cmakelists.txt`, `nix`, `proto` |
+| Fish and Zsh | `fish`, `zsh`, `zshrc`, `zshenv`, `zprofile`, `zlogin`, `zlogout` |
+| SCSS, indented Sass and Less | `scss`, `sass`, `less` |
+| GDScript, Haxe, Pascal, COBOL and Raku | `gd`, `hx`, `pas`, `pp`, `dpr`, `lpr`, `cob`, `cbl`, `cpy`, `raku`, `rakumod`, `rakutest`, `rakudoc`, `p6`, `pm6` |
+| jq, JSON with Comments and JSON5 | `jq`, `jsonc`, `json5` |
+| INI, dotenv and Nginx configuration | `ini`, `cfg`, `env`, `.env`, `dotenv`, `nginx`, `nginx.conf` |
+| Rego and CUE | `rego`, `cue` |
+| WGSL, GLSL and HLSL | `wgsl`, `glsl`, `vert`, `frag`, `geom`, `tesc`, `tese`, `comp`, `hlsl`, `hlsli`, `fx`, `fxh` |
+| WebAssembly text and Meson | `wat`, `wast`, `meson`, `meson.build`, `meson.options`, `meson_options.txt` |
 
-- [x] Various Higher Level Languages: Python, Ruby, Lua, Perl, Java, Visual Basic, Scala
-- [x] The C Family: C, C++, C#
-- [x] Various Lower Level Languages: Rust, Go, Assembly
-- [x] Web Technologies: HTML, CSS, PHP, Javascript, JSON, TypeScript
-- [x] Mathematical Languages: MATLAB, R, Haskell, Prolog
-- [x] Moblie Development: Kotlin, Swift, Dart
-- [x] Markup Languages: Markdown, YAML, TOML, XML, CSV
-- [x] Other: SQL, Bash, Nushell
+The `m`, `pl`, and `v` mappings select MATLAB, Prolog, and Verilog. Use `objc`, `perl`, or `vlang` for Objective-C, Perl, or V source with those extensions.
 
-Open an issue if there is a language not yet supported, or if you notice any issues in the built-in syntax highlighting rules.
+Built-in rules share token names such as `keyword`, `string`, `digit`, `comment`, `attribute`, and `function`. Themes can include a fallback colour for categories they do not define. The rules are regex-based, so nested constructs, custom delimiters, and embedded languages have limited coverage.
 
 ## Example
 
